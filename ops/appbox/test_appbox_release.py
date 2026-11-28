@@ -65,6 +65,12 @@ class ReleaseEvidenceTests(unittest.TestCase):
 
 
 class RuntimeGuardTests(unittest.TestCase):
+    def test_read_only_runtime_data_does_not_shadow_source(self):
+        quota = {"Destination": "/run/runtime-data", "Type": "bind", "RW": False}
+        runtime_guard([quota], {"apps/server/src/routes/guest.ts"})
+        with self.assertRaisesRegex(Hold, "unexpected_runtime_mount"):
+            runtime_guard([{**quota, "RW": True}], set())
+
     def test_runtime_changes_cannot_silently_bypass_local_overrides(self):
         mounts = [{"Destination": "/app/tv/dist", "Type": "bind", "RW": False},
                   {"Destination": "/app/server/src/routes/stream.ts", "Type": "bind", "RW": False}]
