@@ -241,6 +241,9 @@ def runtime_guard(mounts, changes):
             continue
         if mount["RW"] or mount["Type"] != "bind":
             raise Hold("unexpected_runtime_mount")
+        if destination.startswith("/run/"):
+            # Read-only runtime configuration and status do not overlay packaged source.
+            continue
         if destination == "/app/tv/dist":
             prefixes = ("apps/tv/", "packages/", "pnpm-lock.yaml", "Dockerfile")
         elif destination == "/app/web/.output/public":
