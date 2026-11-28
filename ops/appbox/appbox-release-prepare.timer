@@ -1,0 +1,11 @@
+[Unit]
+Description=Prepare the nightly Torsher release
+
+[Timer]
+OnCalendar=*-*-* 03:45:00 Europe/Kyiv
+AccuracySec=1s
+Persistent=false
+Unit=appbox-release@prepare.service
+
+[Install]
+WantedBy=timers.target

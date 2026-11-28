@@ -58,13 +58,27 @@ still change the byte-level output of an independent rebuild.
 
 ## Pilot and rollout
 
-Run the Appbox security workflow manually with `package_source` set to a
-reviewed full commit from main. The package contains OCI and Docker exports
-from one build. Check the artifact and archive SHA-256 values. Use
-`rollout.py verify-package` to verify the selected OCI manifest, all layers
-and the shared image config before loading the image. The image ID reported
-by a runner with the containerd store can be the manifest digest. Check the
-expected config and revision against the loaded image on the target.
+The Appbox security workflow packages and scans a single linux/amd64 image
+on main pushes. Manual builds remain available through `package_source`.
+The package contains OCI and Docker exports from one build, a scan of the
+loaded image and checksums. The release tool verifies the artifact, manifest,
+layers, image config, scan identity and exact revision before use.
+
+Install the release tool alongside the existing Appbox tools and install the
+user units in this directory. Enable `appbox-release-prepare.timer` and
+`appbox-release.timer`. The first timer tests the candidate at 03:45 Kyiv
+time. The second starts the rollout at 04:00 Kyiv time. A missed timer
+does not run on startup. Active viewing is recorded and the nightly policy
+allows the stream to be interrupted. A failed post-check restores the
+previous Compose configuration and retains the failed revision for review.
+
+Keep the private `release.json` settings file with mode 0600 on the host.
+It supplies `repository`, `state`, `journal`, `lock`, `token_file` and the
+bare `owner` and `guest` probe hosts. The GitHub token requires read access
+to Actions artifacts only if public metadata is otherwise available. The
+Appbox obtains artifacts over outbound HTTPS. The workflow receives no
+Appbox credentials. Use the `prepare` mode for a rehearsal and check the
+existing private journal for the selected revision and outcome.
 
 For the owner-only proxy, prepare the new file-provider configuration from
 the live routing settings with `proxy_config.py`. Preserve the allowlist,
@@ -109,12 +123,12 @@ uses the token only for those loopback reads and never prints or stores it.
 `--stdin` and `--cookie-file` can still provide an explicit owner session.
 Unknown activity and active viewing both defer the plan.
 
-Before enabling release automation, approve the exact update policy and match
-the reviewed commit, tested registry digest and intended dependencies in the
-private GitOps manifest. Eligible automatic releases are limited to approved
-patch classes that preserve schema, data formats and access rules. Group any
-required dependency changes in one candidate. Major versions, migrations,
-format changes, access changes and provider-owned services require review.
+The nightly tool selects the exact main revision from a merged pull request
+with passing Dependency Review and CodeQL checks. It also requires green CI,
+Secret Scan and Appbox security runs on that main revision. Changes to the
+database, managed service image pins or sources hidden by a live mount require
+a coordinated rollout plan. The tool preserves the running Compose mounts
+and recreates Torsher only.
 
 Before any application rollout, use isolated copies or synthetic data to test
 actual Torsher login, removed-access denial, active guest routes if enabled,
