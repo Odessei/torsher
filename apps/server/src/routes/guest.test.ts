@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm'
 import { createApp } from '../app.ts'
 import { ACCESS_TOKEN_COOKIE, DEVICE_TOKEN_COOKIE } from '../config.ts'
 import { getDb, migrateDb } from '../db/index.ts'
-import { devices, guestInvites } from '../db/schema.ts'
+import { devicePairings, devices, guestInvites } from '../db/schema.ts'
 import { hashToken } from '../services/devices/index.ts'
 import { createProfile, defaultProfile } from '../services/profiles/index.ts'
 import { createOwner } from '../services/users/index.ts'
@@ -64,6 +64,73 @@ describe('guest invitations', () => {
     expect(requests.filter(response => response.statusCode === 200)).toHaveLength(30)
     expect(requests.filter(response => response.statusCode === 429)).toHaveLength(1)
     expect((await app.inject({ ...qr, remoteAddress: '198.51.100.51' })).statusCode).toBe(200)
+  })
+
+  it('offers only guest profiles and rejects attempts to invite the primary profile', async () => {
+    const options = { url: '/api/guest/invite-profiles' }
+    const first = defaultProfile()
+    const listed = await app.inject({ ...options, cookies: owner })
+    expect(listed.statusCode).toBe(200)
+    expect(listed.json()).toEqual({ items: [{ id: invited.id, name: invited.name }] })
+    expect((await app.inject(options)).statusCode).toBe(401)
+    expect((await app.inject({ ...options, headers: guestHeaders, cookies: owner })).statusCode).toBe(404)
+    expect((await app.inject({
+      method: 'POST',
+      url: '/api/guest/invites',
+      cookies: owner,
+      payload: { profileId: first.id, name: 'Private profile' },
+    })).statusCode).toBe(403)
+    expect((await app.inject({ url: '/api/profiles', cookies: owner })).json().items).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: first.id })]),
+    )
+  })
+
+  it('rejects previously issued guest access to the primary profile', async () => {
+    const profileId = defaultProfile().id
+    const token = 'A'.repeat(43)
+    getDb().insert(guestInvites).values({
+      profileId,
+      name: 'Legacy invite fixture',
+      tokenHash: hashToken(token),
+      expiresAt: new Date(Date.now() + 60_000),
+    }).run()
+    const claim = await app.inject({
+      method: 'POST',
+      url: '/api/guest/claim',
+      headers: guestHeaders,
+      remoteAddress: '198.51.100.52',
+      payload: { token, browser: true },
+    })
+    expect(claim.statusCode).toBe(404)
+    expect(claim.headers['set-cookie']).toBeUndefined()
+
+    const pending = await app.inject({
+      method: 'POST',
+      url: '/api/devices/pairing',
+      headers: guestHeaders,
+      payload: { type: 'tv' },
+    })
+    expect(pending.statusCode).toBe(201)
+    const { secret } = pending.json()
+    getDb().update(devicePairings).set({ state: 'approved', guestProfileId: profileId }).where(eq(devicePairings.secretHash, hashToken(secret))).run()
+    expect((await app.inject({ url: `/api/devices/pairing/${secret}`, headers: guestHeaders })).statusCode).toBe(404)
+
+    const credential = 'legacy-guest-fixture'
+    const device = getDb().insert(devices).values({
+      name: 'Legacy device fixture',
+      type: 'browser',
+      tokenHash: hashToken(credential),
+      guestProfileId: profileId,
+      profileId,
+    }).returning().get()
+    const cookies = { [DEVICE_TOKEN_COOKIE]: credential }
+    const access = await app.inject({ url: '/api/profiles', headers: guestHeaders, cookies })
+    expect(access.statusCode).toBe(401)
+    const stream = signToken(`device:${device.id}`, 'stream')
+    expect((await app.inject({
+      url: `/api/hls/no-access/main.m3u8?token=${stream}`,
+      headers: guestHeaders,
+    })).statusCode).toBe(401)
   })
 
   it('claims exactly one TV for exactly one profile and supports owner revocation', async () => {

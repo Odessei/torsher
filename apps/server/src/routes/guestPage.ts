@@ -4,7 +4,7 @@ export function guestPage(owner: boolean) {
     ? 'Ссылка действует 24 часа. По ней можно подключить один браузер и один телевизор к выбранному профилю.'
     : 'Смотри в браузере на этом устройстве или подключи телевизор по QR-коду.'
   const fields = owner
-    ? '<label>Профиль<select name="profile" required></select></label><label>Имя гостя<input name="name" maxlength="80" required placeholder="Например, Анна"></label><button type="submit" disabled>Создать ссылку</button>'
+    ? '<label>Профиль гостя<select name="profile" required></select></label><label>Имя гостя<input name="name" maxlength="80" required placeholder="Например, Анна"></label><button type="submit" disabled>Создать ссылку</button>'
     : `<button type="button" id="scan" disabled>Сканировать QR с телевизора</button>
 <div id="scanner" hidden><video playsinline muted aria-label="Камера для QR-кода"></video><button type="button" id="stop-camera">Закрыть камеру</button></div>
 <details id="manual"><summary>Ввести код вручную</summary>
@@ -41,13 +41,16 @@ let submitting = false;
 if (!owner && location.hash) history.replaceState(null, '', location.pathname);
 if (owner) {
   button.disabled = true;
-  fetch('/api/profiles').then(async response => {
+  fetch('/api/guest/invite-profiles').then(async response => {
     if (!response.ok) throw new Error('Войди в панель Torsher и открой эту страницу снова.');
     const data = await response.json();
     const select = form.elements.profile;
-    select.add(new Option('Выбери отдельный профиль гостя', ''));
+    const placeholder = new Option('Выбери отдельный профиль гостя', '', true, true);
+    placeholder.disabled = true;
+    select.add(placeholder);
     for (const profile of data.items) select.add(new Option(profile.name, profile.id));
-    button.disabled = false;
+    button.disabled = data.items.length === 0;
+    if (button.disabled) status.textContent = 'Создай отдельный профиль гостя в панели Torsher.';
   }).catch(error => { status.textContent = error.message; });
 } else if (!token) {
   status.textContent = 'Открой ссылку из приглашения. Если её нет, попроси владельца прислать новую.';

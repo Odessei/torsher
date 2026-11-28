@@ -18,7 +18,7 @@ import {
   markStreaming,
   touchDevice,
 } from '../services/devices/index.ts'
-import { defaultProfile, getProfile } from '../services/profiles/index.ts'
+import { canInviteProfile, defaultProfile, getProfile } from '../services/profiles/index.ts'
 import { needsSetup } from '../services/users/index.ts'
 import { verifySession } from '../services/users/session.ts'
 import { isGuestRequest } from './guest.ts'
@@ -143,14 +143,19 @@ function setProfile(
 }
 
 function asDevice(request: FastifyRequest, device: Device) {
+  if (device.guestProfileId && !canInviteProfile(device.guestProfileId))
+    return false
+
   request.deviceId = device.id
   request.guestProfileId = device.guestProfileId
   if (device.guestProfileId) {
-    request.profileId = getProfile(device.guestProfileId)?.id ?? ''
-    request.profileSelected = !!request.profileId
-    return
+    request.profileId = device.guestProfileId
+    request.profileSelected = true
   }
-  setProfile(request, device.profileId, true)
+  else {
+    setProfile(request, device.profileId, true)
+  }
+  return true
 }
 
 /**
@@ -170,7 +175,7 @@ export function viewerStillOnProfile(
     if (device?.purpose !== 'viewer')
       return false
     if (device.guestProfileId)
-      return device.guestProfileId === expectedProfileId
+      return device.guestProfileId === expectedProfileId && canInviteProfile(expectedProfileId)
     const selected = device.profileId && getProfile(device.profileId)
     if (selected)
       return selected.id === expectedProfileId
@@ -256,7 +261,7 @@ export async function requireViewer(
       return unauthorized(reply)
     }
 
-    if (device && !!device.guestProfileId === isGuestRequest(request)) {
+    if (device && !!device.guestProfileId === isGuestRequest(request) && asDevice(request, device)) {
       const stale
         = !device.lastSeenAt
           || Date.now() - device.lastSeenAt.getTime() > DEVICE_COOKIE_RENEW_MS
@@ -273,8 +278,6 @@ export async function requireViewer(
           secure: isGuestRequest(request) ? true : deviceCookieOptions.secure,
         })
       }
-
-      asDevice(request, device)
 
       if (!request.profileId && !request.routeOptions.config.allowNoProfile)
         return profileRequired(reply)
@@ -356,7 +359,7 @@ export async function requireStream(
     if (subject.startsWith(DEVICE_SUBJECT_PREFIX)) {
       const device = getDevice(subject.slice(DEVICE_SUBJECT_PREFIX.length))
 
-      if (!device || device.purpose !== 'viewer' || !!device.guestProfileId !== isGuestRequest(request)) {
+      if (!device || device.purpose !== 'viewer' || !!device.guestProfileId !== isGuestRequest(request) || !asDevice(request, device)) {
         logDeviceTokenRejected(
           request,
           'device_stream',
@@ -366,8 +369,6 @@ export async function requireStream(
         )
         return unauthorized(reply)
       }
-
-      asDevice(request, device)
 
       if (!request.profileId)
         return profileRequired(reply)

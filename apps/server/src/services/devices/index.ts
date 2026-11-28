@@ -1,4 +1,5 @@
 import { stopSpeedtest } from '../speedtest/lifecycle.ts'
+import { canInviteProfile } from '../profiles/index.ts'
 import type { Device, DeviceType } from '../../db/schema.ts'
 import { createHash, randomBytes, randomInt } from 'node:crypto'
 import { and, asc, desc, eq, gt, lt } from 'drizzle-orm'
@@ -222,7 +223,7 @@ export function pollPairing(secret: string, guest = false): PairingPoll | undefi
     if (pairing.state === 'pending')
       return { status: 'pending' as const, expiresAt: pairing.expiresAt }
 
-    if (guest && !pairing.guestProfileId)
+    if (guest && (!pairing.guestProfileId || !canInviteProfile(pairing.guestProfileId)))
       return undefined
 
     const token = randomBytes(32).toString('base64url')
