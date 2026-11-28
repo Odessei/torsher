@@ -1,3 +1,5 @@
+from contextlib import ExitStack
+import json
 import sys
 import tempfile
 import unittest
@@ -8,7 +10,7 @@ from unittest.mock import Mock, patch
 if sys.platform == "win32":
     sys.modules.setdefault("fcntl", SimpleNamespace(LOCK_EX=1, LOCK_NB=2, flock=Mock()))
 
-from appbox_release import GitHub, Hold, complete_transaction, deploy, runtime_guard
+from appbox_release import GitHub, Hold, complete_transaction, deploy, main, runtime_guard
 
 
 SHA = "a" * 40
@@ -102,27 +104,98 @@ class SwitchTests(unittest.TestCase):
             journal.write.assert_called_once_with("release_rolled_back", revision=SHA,
                                                   runningRevision=OLD, image="previous")
 
-    def test_nightly_release_runs_during_active_viewing(self):
-        github = Mock()
-        github.main.return_value = SHA
-        github.artifact.return_value = ({}, 19)
+
+class ScheduleTests(unittest.TestCase):
+    def setUp(self):
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        self.root = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        self.retry = self.root / "viewing-retry.json"
+        self.github = Mock()
+        self.github.main.return_value = SHA
+        self.github.artifact.return_value = ({}, 19)
+        self.journal = Mock()
+        self.settings = {"repository": REPO["full_name"]}
         container = {"Id": "existing", "Image": "previous", "Name": "/test", "Mounts": []}
         record = {"id": "candidate", "revision": SHA, "manifestDigest": HASH}
-        with tempfile.TemporaryDirectory() as directory, \
-             patch("appbox_release.inspect_current", return_value=container), \
-             patch("appbox_release.image_revision", return_value=OLD), \
-             patch("appbox_release.git_changes", return_value=set()), \
-             patch("appbox_release.load_package", return_value=record), \
-             patch("appbox_release.compose_base", return_value=["previous"]), \
-             patch("appbox_release.compose_candidate", return_value=["candidate"]), \
-             patch("appbox_release.preflight"), \
-             patch("appbox_release.release_window", return_value=True), \
-             patch("appbox_release.activity", return_value={"openStreams": 2}), \
-             patch("appbox_release.container_snapshot"), \
-             patch("appbox_release.restart") as restart, \
-             patch("appbox_release.verify_active"):
-            journal = Mock()
-            result = deploy(github, {"repository": REPO["full_name"]}, Path(directory), journal, True)
-            self.assertEqual(result, "applied")
-            restart.assert_called_once_with(["candidate"])
-            journal.write.assert_any_call("release_playback_observed", revision=SHA, state="active")
+        for operation, response in {
+            "inspect_current": container,
+            "image_revision": OLD,
+            "git_changes": set(),
+            "load_package": record,
+            "compose_base": ["previous"],
+            "compose_candidate": ["candidate"],
+            "container_snapshot": None,
+            "verify_active": None,
+        }.items():
+            stack.enter_context(patch("appbox_release." + operation, return_value=response))
+        self.preflight = stack.enter_context(patch("appbox_release.preflight"))
+        self.activity = stack.enter_context(patch("appbox_release.activity"))
+        self.now = stack.enter_context(patch("appbox_release.time.time", return_value=1000))
+        self.restart = stack.enter_context(patch("appbox_release.restart"))
+
+    def release(self, mode):
+        return deploy(self.github, self.settings, self.root, self.journal, mode)
+
+    def test_auto_releases_immediately_when_idle(self):
+        self.activity.return_value = {"openStreams": 0}
+        self.assertEqual(self.release("auto"), "applied")
+        self.assertEqual(self.activity.call_count, 2)
+        self.restart.assert_called_once_with(["candidate"])
+
+    def test_hourly_retry_persists_until_the_next_idle_check(self):
+        self.activity.return_value = {"openStreams": 2}
+        self.assertEqual(self.release("auto"), "viewing_deferred")
+        self.assertEqual(json.loads(self.retry.read_text()), {"revision": SHA, "retryAt": 4600})
+        self.preflight.assert_not_called()
+
+        self.now.return_value = 4599
+        self.assertEqual(self.release("auto"), "viewing_retry_scheduled")
+        self.activity.assert_called_once()
+
+        self.now.return_value = 4600
+        self.assertEqual(self.release("auto"), "viewing_deferred")
+        self.assertEqual(json.loads(self.retry.read_text()), {"revision": SHA, "retryAt": 8200})
+        self.restart.assert_not_called()
+
+        self.now.return_value = 8200
+        self.activity.return_value = {"openStreams": 0}
+        self.assertEqual(self.release("auto"), "applied")
+        self.restart.assert_called_once_with(["candidate"])
+        self.assertFalse(self.retry.exists())
+
+    def test_newly_started_viewing_defers_before_switch(self):
+        self.activity.side_effect = [{"openStreams": 0}, {"openStreams": 1}]
+        self.assertEqual(self.release("auto"), "viewing_deferred")
+        self.preflight.assert_called_once()
+        self.restart.assert_not_called()
+        self.assertFalse((self.root / "transaction.json").exists())
+        self.assertFalse(list((self.root / SHA).glob("rollback-data-*")))
+
+    def test_unknown_activity_defers_automatic_switch(self):
+        self.activity.side_effect = RuntimeError
+        self.assertEqual(self.release("auto"), "viewing_deferred")
+        self.restart.assert_not_called()
+        self.journal.write.assert_any_call("release_playback_deferred", revision=SHA,
+                                           state="unknown", retryAt=4600)
+
+    def test_nightly_and_manual_releases_ignore_a_pending_playback_retry(self):
+        for mode in ("apply", "manual"):
+            with self.subTest(mode=mode):
+                self.restart.reset_mock()
+                self.retry.write_text(json.dumps({"revision": SHA, "retryAt": 4600}))
+                self.activity.return_value = {"openStreams": 2}
+                self.assertEqual(self.release(mode), "applied")
+                self.restart.assert_called_once_with(["candidate"])
+                self.journal.write.assert_any_call("release_playback_observed", revision=SHA,
+                                                   state="active", mode=mode)
+                self.assertFalse(self.retry.exists())
+
+    def test_nightly_switch_is_restricted_to_its_window(self):
+        arguments = ["appbox_release.py", "--settings", "unused.json", "apply"]
+        with patch("sys.argv", arguments), patch("appbox_release.os.umask"), \
+             patch("appbox_release.release_window", return_value=False), \
+             patch("appbox_release.read_cookie") as read_settings, patch("builtins.print"):
+            self.assertEqual(main(), 0)
+            read_settings.assert_not_called()
+        self.restart.assert_not_called()
