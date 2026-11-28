@@ -419,11 +419,26 @@ def complete_transaction(transaction, previous, record, rollback, marker, hold, 
     return True
 
 
-def deploy(github, settings, root, journal, allow_switch):
+def playback_allows_release(name, mode, sha, retry, journal):
+    try:
+        state = "active" if any(activity(target=name).values()) else "idle"
+    except Exception:
+        state = "unknown"
+    journal.write("release_playback_observed", revision=sha, state=state, mode=mode)
+    if mode == "auto" and state != "idle":
+        retry_at = int(time.time()) + 3600
+        save_json(retry, {"revision": sha, "retryAt": retry_at})
+        journal.write("release_playback_deferred", revision=sha, state=state, retryAt=retry_at)
+        return False
+    return True
+
+
+def deploy(github, settings, root, journal, mode):
     marker = root / "transaction.json"
     hold = root / "held.json"
+    retry = root / "viewing-retry.json"
     if marker.exists():
-        if not allow_switch:
+        if mode == "prepare":
             raise Hold("unfinished_release_transaction")
         transaction = json.loads(marker.read_text())
         result = complete_transaction(transaction, transaction["previous"], transaction["record"],
@@ -436,7 +451,14 @@ def deploy(github, settings, root, journal, allow_switch):
         return "current"
     if hold.exists() and json.loads(hold.read_text())["revision"] == sha:
         raise Hold("held_after_rollback")
+    if mode == "auto" and retry.exists():
+        deferred = json.loads(retry.read_text())
+        if deferred["revision"] == sha and deferred["retryAt"] > time.time():
+            return "viewing_retry_scheduled"
     artifact, pr = github.artifact(sha)
+    name = container["Name"].lstrip("/")
+    if mode == "auto" and not playback_allows_release(name, mode, sha, retry, journal):
+        return "viewing_deferred"
     changes = git_changes(root, settings["repository"], old, sha)
     runtime_guard(container["Mounts"], changes)
     stage = root / sha
@@ -447,25 +469,18 @@ def deploy(github, settings, root, journal, allow_switch):
     preflight(container, record, stage, settings)
     journal.write("release_preflight_passed", revision=sha, pr=pr,
                   digest=record["manifestDigest"], image=record["id"])
-    if not allow_switch:
+    if mode == "prepare":
         return "prepared"
     if github.main() != sha or inspect_current()["Id"] != container["Id"]:
         raise Hold("running_or_pending_release_changed")
-    try:
-        viewing = "active" if any(activity(target=container["Name"].lstrip("/")).values()) else "idle"
-    except Exception:
-        viewing = "unknown"
-    journal.write("release_playback_observed", revision=sha, state=viewing)
-    with tempfile.TemporaryDirectory(prefix="previous-", dir=root) as temporary:
+    with tempfile.TemporaryDirectory(prefix="previous-", dir=stage) as temporary:
         backup = Path(temporary)
-        container_snapshot(container["Name"].lstrip("/"), backup)
-        retained = stage / "rollback-data"
-        if not retained.exists():
-            shutil.copytree(backup, retained)
-    if not release_window():
-        raise Hold("outside_scheduled_window")
-    if inspect_current()["Id"] != container["Id"]:
-        raise Hold("running_release_changed")
+        container_snapshot(name, backup)
+        if github.main() != sha or inspect_current()["Id"] != container["Id"]:
+            raise Hold("running_or_pending_release_changed")
+        if not playback_allows_release(name, mode, sha, retry, journal):
+            return "viewing_deferred"
+        backup.rename(stage / ("rollback-data-" + str(time.time_ns())))
     previous = {"id": container["Image"], "revision": old}
     transaction = {"previous": previous, "record": record, "rollback": base, "pr": pr}
     save_json(marker, transaction)
@@ -474,6 +489,7 @@ def deploy(github, settings, root, journal, allow_switch):
     except Exception:
         journal.write("release_candidate_restart_failed", revision=sha)
     result = complete_transaction(transaction, previous, record, base, marker, hold, settings, journal)
+    retry.unlink(missing_ok=True)
     return "applied" if result else "rolled_back"
 
 
@@ -486,10 +502,9 @@ def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--settings", required=True, type=Path)
-    parser.add_argument("mode", choices=("prepare", "apply"))
+    parser.add_argument("mode", choices=("prepare", "auto", "apply", "manual"))
     args = parser.parse_args()
-    allow_switch = args.mode == "apply"
-    if allow_switch and not release_window():
+    if args.mode == "apply" and not release_window():
         print("outside_scheduled_window")
         return 0
     settings = json.loads(read_cookie(args.settings))
@@ -502,17 +517,24 @@ def main():
     success = False
     with Path(settings["lock"]).open("a") as lock:
         try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            decision = deploy(github, settings, root, journal, allow_switch)
+            locking = fcntl.LOCK_EX
+            if args.mode in ("auto", "prepare"):
+                locking |= fcntl.LOCK_NB
+            fcntl.flock(lock, locking)
+            decision = deploy(github, settings, root, journal, args.mode)
             success = decision != "rolled_back"
         except BlockingIOError:
             decision, success = "another_release_is_running", True
         except Hold as error:
-            decision, success = str(error), True
+            decision, success = str(error), args.mode != "manual"
         except Exception as error:
             decision = type(error).__name__
-        journal.write("release_poll", decision=decision, stageOnly=not allow_switch)
-        journal.summarize("Torsher automatic release: " + decision)
+        quiet = {"current", "checks_pending_or_failed", "viewing_retry_scheduled",
+                 "another_release_is_running"}
+        if args.mode != "auto" or decision not in quiet:
+            journal.write("release_poll", decision=decision, stageOnly=args.mode == "prepare",
+                          mode=args.mode)
+            journal.summarize(f"Torsher {args.mode} release: {decision}")
     print(decision)
     return 0 if success else 1
 

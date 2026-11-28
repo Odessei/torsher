@@ -65,12 +65,22 @@ loaded image and checksums. The release tool verifies the artifact, manifest,
 layers, image config, scan identity and exact revision before use.
 
 Install the release tool alongside the existing Appbox tools and install the
-user units in this directory. Enable `appbox-release-prepare.timer` and
-`appbox-release.timer`. The first timer tests the candidate at 03:45 Kyiv
-time. The second starts the rollout at 04:00 Kyiv time. A missed timer
-does not run on startup. Active viewing is recorded and the nightly policy
-allows the stream to be interrupted. A failed post-check restores the
-previous Compose configuration and retains the failed revision for review.
+user units in this directory. Enable `appbox-release-auto.timer`,
+`appbox-release-prepare.timer` and `appbox-release.timer`.
+The auto timer checks GitHub each minute and releases an eligible build when
+viewing is idle. Active or unknown playback schedules the same revision for
+another check in one hour. The retry time persists across service restarts.
+The nightly timers prepare at 03:45 and apply at 04:00 Kyiv time. The 04:00
+run applies an eligible image even if there is active playback or an hourly
+retry is pending. Nightly, manual and routine releases share a deployment lock.
+
+For an immediate manual rollout run
+`systemctl --user start appbox-release@manual.service` on Appbox. This asks
+for the latest verified main release and can interrupt an active stream.
+The service journal records the result of a manual run.
+Every rollout mode backs up the data and uses the same verification and
+rollback. A failed post-check restores the previous Compose configuration and
+holds the failed revision for review.
 
 Keep the private `release.json` settings file with mode 0600 on the host.
 It supplies `repository`, `state`, `journal`, `lock`, `token_file` and the
@@ -121,7 +131,9 @@ record without writing to the database, authenticates the two loopback reads
 with the application's signer, and returns only activity counts. The probe
 uses the token only for those loopback reads and never prints or stores it.
 `--stdin` and `--cookie-file` can still provide an explicit owner session.
-Unknown activity and active viewing both defer the plan.
+Unknown activity and active viewing defer routine automatic deployment for
+one hour. The nightly and manual modes record the same activity observation
+before switching.
 
 The nightly tool selects the exact main revision from a merged pull request
 with passing Dependency Review and CodeQL checks. It also requires green CI,
