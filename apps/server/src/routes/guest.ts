@@ -11,7 +11,7 @@ import { devicePairings, devices, guestInvites } from '../db/schema.ts'
 import { requireOwner } from '../middleware/auth.ts'
 import { guestHost, isGuestRequest } from '../middleware/guest.ts'
 import { hashToken, normalizeCode } from '../services/devices/index.ts'
-import { getProfile } from '../services/profiles/index.ts'
+import { canInviteProfile, getProfile, listInvitableProfiles } from '../services/profiles/index.ts'
 import { createRateLimiter, ipRateLimit } from '../utils/rateLimit.ts'
 import { guestPage, guestPageScript } from './guestPage.ts'
 
@@ -56,6 +56,16 @@ export const guestRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get('/guest-invites.js', { onRequest: requireOwner }, (_request, reply) =>
     guestHost() ? script(reply) : reply.code(404).send())
 
+  app.get('/api/guest/invite-profiles', {
+    onRequest: [requireOwner, ipRateLimit(30)],
+  }, (_request, reply) => {
+    if (!guestHost())
+      return reply.code(404).send()
+    return reply.header('Cache-Control', 'no-store').send({
+      items: listInvitableProfiles().map(({ id, name }) => ({ id, name })),
+    })
+  })
+
   app.post('/api/guest/invites', {
     onRequest: requireOwner,
     schema: {
@@ -66,6 +76,8 @@ export const guestRoutes: FastifyPluginAsyncZod = async (app) => {
     const { profileId, name } = request.body
     if (!host || !getProfile(profileId))
       return reply.code(404).send({ message: 'Profile not found' })
+    if (!canInviteProfile(profileId))
+      return reply.code(403).send({ message: 'Choose a separate guest profile' })
 
     const token = randomBytes(32).toString('base64url')
     const db = getDb()
@@ -101,7 +113,7 @@ export const guestRoutes: FastifyPluginAsyncZod = async (app) => {
     const now = new Date()
     const claimed = getDb().transaction((tx) => {
       const invite = tx.select().from(guestInvites).where(and(eq(guestInvites.tokenHash, tokenHash), gt(guestInvites.expiresAt, now))).get()
-      if (!invite || (browser ? invite.browserClaimed : invite.tvClaimed))
+      if (!invite || !canInviteProfile(invite.profileId) || (browser ? invite.browserClaimed : invite.tvClaimed))
         return
 
       let deviceToken: string | undefined
