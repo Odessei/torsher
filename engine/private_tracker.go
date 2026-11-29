@@ -85,15 +85,15 @@ func (m *privateTrackerManager) status(t *torrent.Torrent, seconds int64) (int64
 	return seconds, "", accepted
 }
 
-// Called while holding the hash operation. A pending or ambiguous response
-// cannot authorize retiring the existing session.
-func (m *privateTrackerManager) rejectedStart(t *torrent.Torrent) bool {
+// Called while holding the hash operation. Require a completed error response
+// before replacing the session. A missing response leaves the outcome unknown.
+func (m *privateTrackerManager) failedStartForReplacement(t *torrent.Torrent) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	state := m.active[t]
 	return state != nil && state.pending == nil && state.attempted &&
-		!state.started && state.seconds == 0 && m.acks[t] == nil &&
-		(state.code == trackerRejected || state.code == trackerHTTPDenied)
+		!state.started && state.success.IsZero() && state.seconds == 0 && m.acks[t] == nil &&
+		(state.code == trackerRejected || state.code == trackerHTTPDenied || state.code == trackerHTTPStatus)
 }
 
 func (m *privateTrackerManager) request(a *api, t *torrent.Torrent, event tracker.AnnounceEvent, complete bool) tracker.AnnounceRequest {

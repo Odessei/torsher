@@ -876,9 +876,14 @@ describe('экран «Источники» и «Файлы»', () => {
     expect(open.statusCode).toBe(200)
   })
 
-  it.each([true, false])(
-    'refreshes a selected private tracker only if the engine allows it (%s)',
-    async (retire) => {
+  it.each([
+    { action: 'open', retire: true },
+    { action: 'open', retire: false },
+    { action: 'watch', retire: true },
+    { action: 'download', retire: true },
+  ])(
+    '$action refreshes a selected private tracker only if the engine allows it ($retire)',
+    async ({ action, retire }) => {
       const indexer = getDb().select().from(indexers).get()!
       getDb().update(indexers).set({ isPrivate: true }).where(eq(indexers.id, indexer.id)).run()
       const oldFingerprint = 'a'.repeat(64)
@@ -913,15 +918,19 @@ describe('экран «Источники» и «Файлы»', () => {
         overrides[`POST 127.0.0.1:4000/torrents/${old.infoHash}/retire-rejected-source`] = retireSource
 
         const list = await app.inject({
-          url: `/api/titles/${TITLE}/sources?all=1`,
+          url: `/api/titles/${TITLE}/sources?season=2`,
           cookies: owner,
         })
         const candidate = list.json().candidates.find((item: { quality: string }) => item.quality === '1080p')
         const opened = await app.inject({
           method: 'POST',
-          url: `/api/titles/${TITLE}/open`,
+          url: `/api/titles/${TITLE}/${action}`,
           cookies: owner,
-          payload: { candidateId: candidate.id },
+          payload: {
+            candidateId: candidate.id,
+            ...(action !== 'open' && { season: 2 }),
+            ...(action === 'watch' && { episode: 5 }),
+          },
         })
 
         expect(retireSource).toHaveBeenCalledOnce()
@@ -935,12 +944,12 @@ describe('экран «Источники» и «Файлы»', () => {
           titleId: TITLE,
           trackerFingerprint: retire ? replacement.trackerFingerprint : oldFingerprint,
           trackerErrorCode: retire ? null : 'http_status',
-          selectedFiles: [1, 5],
-          firstFiles: [5],
           inEngine: true,
           retention: 'keep',
           isPrivate: true,
         }])
+        if (action !== 'download')
+          expect(rows[0]).toMatchObject({ selectedFiles: [1, 5], firstFiles: [5] })
       }
       finally {
         getDb().update(indexers).set({ isPrivate: indexer.isPrivate }).where(eq(indexers.id, indexer.id)).run()

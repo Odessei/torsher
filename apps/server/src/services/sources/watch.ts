@@ -579,6 +579,7 @@ export async function watchTitle(
           existing = true
           return titleAllowed(profileId, torrent.titleId)
         },
+        request.candidateId ? { refreshForTitle: titleId } : undefined,
       )
     }
     catch (err) {
