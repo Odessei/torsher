@@ -188,7 +188,11 @@ export async function probeLinkMode(
     catch {}
 
     try {
-      await linkDeps.copyFile(source, target, constants.COPYFILE_FICLONE_FORCE | constants.COPYFILE_EXCL)
+      await linkDeps.copyFile(
+        source,
+        target,
+        constants.COPYFILE_FICLONE_FORCE | constants.COPYFILE_EXCL,
+      )
       targetCreated = true
       return 'reflink'
     }
@@ -275,13 +279,19 @@ export async function removeFile(
   root: string,
   prefix?: string,
   preserve?: Set<string>,
+  onVideoUnlinked?: (removed: boolean) => void | Promise<void>,
 ) {
   const ignoreMissing = (err: unknown) => {
     if (codeOf(err) !== 'ENOENT')
       throw err
   }
 
-  await unlink(path).catch(ignoreMissing)
+  let removed = true
+  await unlink(path).catch((err) => {
+    ignoreMissing(err)
+    removed = false
+  })
+  await onVideoUnlinked?.(removed)
 
   if (prefix) {
     const names = await readdir(dirname(prefix)).catch(() => [] as string[])

@@ -162,12 +162,13 @@ function keyOf(route: { method: string, url: string }) {
 function inject(
   route: { method: HTTPMethods, url: string },
   cookies: Record<string, string>,
+  remoteAddress: string,
 ) {
   return app.inject({
     method: route.method,
     url: route.url.replace(/:\w+/g, '0'),
     cookies,
-    remoteAddress: '192.0.2.10',
+    remoteAddress,
   })
 }
 
@@ -235,7 +236,9 @@ describe('доступ к маршрутам API', () => {
         continue
 
       const key = keyOf(route)
-      expect((await inject(route, {})).statusCode, key).toBe(GUEST_ONLY.has(key) ? 404 : 401)
+      expect((await inject(route, {}, '192.0.2.10')).statusCode, key).toBe(
+        GUEST_ONLY.has(key) ? 404 : 401,
+      )
     }
   })
 
@@ -246,7 +249,8 @@ describe('доступ к маршрутам API', () => {
       if (PUBLIC.has(key))
         continue
 
-      const status = (await inject(route, device)).statusCode
+      const status = (await inject(route, device, '192.0.2.11')).statusCode
+      expect(status, key).not.toBe(429)
 
       if (GUEST_ONLY.has(key))
         expect(status, key).toBe(404)
@@ -262,11 +266,11 @@ describe('доступ к маршрутам API', () => {
         continue
 
       const key = keyOf(route)
-      const status = (await inject(route, owner)).statusCode
+      const status = (await inject(route, owner, '192.0.2.12')).statusCode
+      expect(status, key).not.toBe(429)
       if (GUEST_ONLY.has(key))
         expect(status, key).toBe(404)
-      else
-        expect(status, key).not.toBe(401)
+      else expect(status, key).not.toBe(401)
     }
   })
 })

@@ -96,6 +96,13 @@ function addressScope(address: string) {
 export interface TrustedHttpPolicy {
   origin: string
   lanAddresses: string[]
+  confirmedAddresses?: string[]
+}
+
+export function trimTrailingPathSlashes(path: string) {
+  let end = path.length
+  while (end > 0 && path[end - 1] === '/') end--
+  return path.slice(0, end)
 }
 
 export function trustedUrl(input: string) {
@@ -213,6 +220,12 @@ export async function allowedTrustedAddresses(
   signal: AbortSignal,
 ) {
   const target = await resolvedAddresses(url, signal)
+  if (
+    policy.confirmedAddresses
+    && !sameAddresses(target.addresses, policy.confirmedAddresses)
+  ) {
+    throw new TrustedHttpError('address_changed')
+  }
   if (target.private) {
     if (crossedOrigin || url.origin !== policy.origin)
       throw new TrustedHttpError('blocked_address')

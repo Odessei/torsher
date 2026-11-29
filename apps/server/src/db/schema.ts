@@ -1,3 +1,4 @@
+import type { ExternalListLastResult } from '../dto/externalLists.ts'
 import type {
   HttpAddonErrorKind,
   HttpAddonSelections,
@@ -260,14 +261,22 @@ export const devicePairings = sqliteTable(
 export type DevicePairing = typeof devicePairings.$inferSelect
 
 export const guestInvites = sqliteTable('guest_invites', {
-  id: text('id').primaryKey().$defaultFn(() => randomUUID()),
+  id: text('id')
+    .primaryKey()
+    .$defaultFn(() => randomUUID()),
   tokenHash: text('token_hash').notNull().unique(),
-  profileId: text('profile_id').notNull().references(() => profiles.id, {
-    onDelete: 'cascade',
-  }),
+  profileId: text('profile_id')
+    .notNull()
+    .references(() => profiles.id, {
+      onDelete: 'cascade',
+    }),
   name: text('name').notNull(),
-  browserClaimed: integer('browser_claimed', { mode: 'boolean' }).notNull().default(false),
-  tvClaimed: integer('tv_claimed', { mode: 'boolean' }).notNull().default(false),
+  browserClaimed: integer('browser_claimed', { mode: 'boolean' })
+    .notNull()
+    .default(false),
+  tvClaimed: integer('tv_claimed', { mode: 'boolean' })
+    .notNull()
+    .default(false),
   expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
 })
 
@@ -810,11 +819,65 @@ export const profileTitles = sqliteTable(
 
 export type ProfileTitle = typeof profileTitles.$inferSelect
 
+export const externalLists = sqliteTable(
+  'external_lists',
+  {
+    id: text('id')
+      .primaryKey()
+      .$defaultFn(() => randomUUID()),
+    sourceId: integer('source_id').notNull(),
+    name: text('name').notNull(),
+    profileId: text('profile_id')
+      .notNull()
+      .references(() => profiles.id, { onDelete: 'cascade' }),
+    media: text('media', { enum: ['all', 'movie', 'tv'] }).notNull(),
+    intervalHours: integer('interval_hours').$type<12 | 24 | 48>().notNull(),
+    paused: integer('paused', { mode: 'boolean' }).notNull().default(false),
+    revision: integer('revision').notNull().default(0),
+    checkOffset: integer('check_offset').notNull().default(0),
+    failures: integer('failures').notNull().default(0),
+    lastAttemptAt: integer('last_attempt_at'),
+    lastReadAt: integer('last_read_at'),
+    nextRunAt: integer('next_run_at'),
+    lastResult: text('last_result', {
+      mode: 'json',
+    }).$type<ExternalListLastResult>(),
+  },
+  table => [
+    uniqueIndex('external_lists_source_profile_idx').on(
+      table.sourceId,
+      table.profileId,
+    ),
+    index('external_lists_due_idx').on(table.paused, table.nextRunAt),
+    index('external_lists_profile_idx').on(table.profileId),
+  ],
+)
+
+export const externalListDecisions = sqliteTable(
+  'external_list_decisions',
+  {
+    profileId: text('profile_id')
+      .notNull()
+      .references(() => profiles.id, { onDelete: 'cascade' }),
+    titleId: text('title_id').notNull(),
+    decision: text('decision', { enum: ['handled', 'excluded'] }).notNull(),
+  },
+  table => [
+    primaryKey({ columns: [table.profileId, table.titleId] }),
+    index('external_list_decisions_profile_kind_idx').on(
+      table.profileId,
+      table.decision,
+      table.titleId,
+    ),
+  ],
+)
+
 export const diaryOrigins = [
   'playback',
   'manual',
   'letterboxd',
   'trakt',
+  'simkl',
 ] as const
 export const diaryPrecisions = ['instant', 'day', 'unknown'] as const
 export const rewatchCycleStates = ['active', 'paused', 'ended'] as const
@@ -1576,6 +1639,98 @@ export const mediaFiles = sqliteTable(
 )
 
 export type MediaFile = typeof mediaFiles.$inferSelect
+
+export const libraryNotifyProviders = ['plex', 'jellyfin'] as const
+export const libraryNotifyBranches = ['movies', 'shows'] as const
+export const libraryNotifyErrors = [
+  'invalid',
+  'auth',
+  'unavailable',
+  'needs_confirmation',
+  'address_changed',
+  'blocked',
+  'unsupported',
+  'mapping',
+  'stale',
+  'expired',
+  'overflow',
+] as const
+
+export type LibraryNotifyProvider = (typeof libraryNotifyProviders)[number]
+export type LibraryNotifyBranch = (typeof libraryNotifyBranches)[number]
+export type LibraryNotifyErrorKind = (typeof libraryNotifyErrors)[number]
+
+export interface LibraryNotifyBinding {
+  folderId: string
+  localRoot: string
+  localIdentity?: { device: string, inode: string }
+  branchIdentity?: { device: string, inode: string, mountRoot?: string }
+  branch: LibraryNotifyBranch
+  libraryId: string
+  libraryKey?: string
+  location: string
+  remoteRoot: string
+}
+
+export const libraryNotifyConnections = sqliteTable(
+  'library_notify_connections',
+  {
+    provider: text('provider', { enum: libraryNotifyProviders }).primaryKey(),
+    revision: text('revision').notNull(),
+    clientId: text('client_id').notNull(),
+    url: text('url').notNull(),
+    encryptedToken: text('encrypted_token').notNull(),
+    lanAddresses: text('lan_addresses', { mode: 'json' })
+      .$type<string[]>()
+      .notNull()
+      .default(sql`'[]'`),
+    serverId: text('server_id').notNull(),
+    serverName: text('server_name').notNull(),
+    serverVersion: text('server_version').notNull(),
+    bindings: text('bindings', { mode: 'json' })
+      .$type<LibraryNotifyBinding[]>()
+      .notNull(),
+    enabled: integer('enabled', { mode: 'boolean' }).notNull(),
+    blockedBindings: text('blocked_bindings', { mode: 'json' })
+      .$type<string[]>()
+      .notNull()
+      .default(sql`'[]'`),
+    blocked: integer('blocked', { mode: 'boolean' }).notNull().default(false),
+    errorKind: text('error_kind', { enum: libraryNotifyErrors }),
+    failureCount: integer('failure_count').notNull().default(0),
+    skippedCount: integer('skipped_count').notNull().default(0),
+    retryAt: integer('retry_at', { mode: 'timestamp_ms' }),
+    acceptedAt: integer('accepted_at', { mode: 'timestamp_ms' }),
+  },
+)
+
+export const libraryNotifyJobs = sqliteTable(
+  'library_notify_jobs',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    provider: text('provider', { enum: libraryNotifyProviders })
+      .notNull()
+      .references(() => libraryNotifyConnections.provider, {
+        onDelete: 'cascade',
+      }),
+    revision: text('revision').notNull(),
+    bindingKey: text('binding_key').notNull(),
+    path: text('path').notNull(),
+    generation: integer('generation').notNull().default(1),
+    firstAt: integer('first_at', { mode: 'timestamp_ms' }).notNull(),
+    touchedAt: integer('touched_at', { mode: 'timestamp_ms' }).notNull(),
+    nextAt: integer('next_at', { mode: 'timestamp_ms' }).notNull(),
+    attempts: integer('attempts').notNull().default(0),
+  },
+  table => [
+    uniqueIndex('library_notify_jobs_target_uidx').on(
+      table.provider,
+      table.bindingKey,
+      table.path,
+    ),
+    index('library_notify_jobs_due_idx').on(table.provider, table.nextAt),
+  ],
+)
 
 export const usenetClients = sqliteTable('usenet_clients', {
   id: text('id').primaryKey(),
@@ -2463,4 +2618,99 @@ export const playbackPreferences = sqliteTable(
     >(),
   },
   table => [primaryKey({ columns: [table.profileId, table.titleId] })],
+)
+
+export interface SimklCursor {
+  all: string | null
+  movies: string | null
+  shows: string | null
+}
+
+export const simklConnections = sqliteTable('simkl_connections', {
+  profileId: text('profile_id')
+    .primaryKey()
+    .references(() => profiles.id, { onDelete: 'cascade' }),
+  generation: text('generation').notNull(),
+  accountFingerprint: text('account_fingerprint').notNull().unique(),
+  account: text('account').notNull(),
+  clientId: text('client_id').notNull(),
+  grant: text('grant').notNull(),
+  expiresAt: integer('expires_at').notNull(),
+  scope: text('scope', { enum: ['read', 'write'] }).notNull(),
+  pull: integer('pull', { mode: 'boolean' }).notNull().default(false),
+  push: integer('push', { mode: 'boolean' }).notNull().default(false),
+  reauthorize: integer('reauthorize', { mode: 'boolean' })
+    .notNull()
+    .default(false),
+  cursor: text('cursor', { mode: 'json' }).$type<SimklCursor>(),
+  lastSyncAt: integer('last_sync_at'),
+  lastPullAt: integer('last_pull_at'),
+  blockedUntil: integer('blocked_until').notNull().default(0),
+  syncError: integer('sync_error', { mode: 'boolean' })
+    .notNull()
+    .default(false),
+  skipped: integer('skipped').notNull().default(0),
+  overflow: integer('overflow').notNull().default(0),
+})
+
+export type SimklConnection = typeof simklConnections.$inferSelect
+
+export const simklOutbox = sqliteTable(
+  'simkl_outbox',
+  {
+    profileId: text('profile_id')
+      .notNull()
+      .references(() => simklConnections.profileId, { onDelete: 'cascade' }),
+    attemptId: text('attempt_id').notNull(),
+    generation: text('generation').notNull(),
+    diaryId: text('diary_id').notNull(),
+    titleId: text('title_id').notNull(),
+    season: integer('season').notNull(),
+    episode: integer('episode').notNull(),
+    watchedAt: integer('watched_at').notNull(),
+    simklId: integer('simkl_id'),
+    state: text('state', {
+      enum: ['queued', 'sending', 'uncertain', 'attention'],
+    })
+      .notNull()
+      .default('queued'),
+    // A dispatch might have reached Simkl, including after a process restart.
+    dispatched: integer('dispatched', { mode: 'boolean' })
+      .notNull()
+      .default(false),
+    retries: integer('retries').notNull().default(0),
+    nextTryAt: integer('next_try_at').notNull(),
+  },
+  table => [
+    primaryKey({ columns: [table.profileId, table.attemptId] }),
+    index('simkl_outbox_schedule_idx').on(table.state, table.nextTryAt),
+    index('simkl_outbox_media_idx').on(
+      table.profileId,
+      table.simklId,
+      table.season,
+      table.episode,
+    ),
+  ],
+)
+
+export type SimklOutbound = typeof simklOutbox.$inferSelect
+
+export const simklReceipts = sqliteTable(
+  'simkl_receipts',
+  {
+    profileId: text('profile_id')
+      .notNull()
+      .references(() => profiles.id, { onDelete: 'cascade' }),
+    accountFingerprint: text('account_fingerprint').notNull(),
+    remoteKey: text('remote_key').notNull(),
+    diaryId: text('diary_id').notNull(),
+    titleId: text('title_id').notNull(),
+    watchedAt: integer('watched_at'),
+    kind: text('kind', { enum: ['pull', 'push', 'dispatch'] }).notNull(),
+  },
+  table => [
+    primaryKey({
+      columns: [table.profileId, table.accountFingerprint, table.remoteKey],
+    }),
+  ],
 )
