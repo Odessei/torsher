@@ -53,10 +53,15 @@ export const externalListRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get(
     '/',
     {
+      config: { rateLimit: { max: 120, timeWindow: 60_000 } },
       schema: {
         operationId: 'getExternalLists',
         tags,
-        response: { 200: externalListSettings, ...authorization },
+        response: {
+          200: externalListSettings,
+          429: messageResponse,
+          ...authorization,
+        },
       },
     },
     async () => listSettings(),

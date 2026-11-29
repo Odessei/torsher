@@ -7,6 +7,7 @@ import { ARR_ROW_LIMIT } from '../../dto/arrTransfer.ts'
 import { BodyTooLargeError, readBodyLimited } from '../net/body.ts'
 import {
   previewTrustedAddress,
+  trimTrailingPathSlashes,
   TrustedHttpError,
   trustedHttpRequest,
   trustedUrl,
@@ -67,7 +68,7 @@ function positiveInt(value: unknown) {
 
 function baseUrl(input: string) {
   const url = trustedUrl(input)
-  const path = input.replace(/^https?:\/\/[^/]+/i, '').replace(/\/+$/, '')
+  const path = trimTrailingPathSlashes(input.replace(/^https?:\/\/[^/]+/i, ''))
   if (input.includes('?'))
     throw new ArrImportError('address')
 
@@ -82,7 +83,7 @@ function baseUrl(input: string) {
     }
   }
 
-  url.pathname = url.pathname.replace(/\/+$/, '')
+  url.pathname = trimTrailingPathSlashes(url.pathname)
   return url
 }
 

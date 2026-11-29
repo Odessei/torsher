@@ -3325,7 +3325,12 @@ export interface TitleWatchInput {
 
 export interface WatchErrorResponseInput {
   message: string;
-  kind: "no_sources" | "not_playable" | "candidate_gone";
+  kind: "no_sources" | "not_playable" | "candidate_gone" | "source_unavailable";
+}
+
+export interface TitleOpenConflictInput {
+  message: string;
+  kind?: "source_conflict";
 }
 
 export interface OpenTitleInput {
@@ -14519,7 +14524,12 @@ export interface TitleWatch {
 
 export interface WatchErrorResponse {
   message: string;
-  kind: "no_sources" | "not_playable" | "candidate_gone";
+  kind: "no_sources" | "not_playable" | "candidate_gone" | "source_unavailable";
+}
+
+export interface TitleOpenConflict {
+  message: string;
+  kind?: "source_conflict";
 }
 
 export interface OpenTitle {
@@ -22742,7 +22752,10 @@ export type GetTitleProgressError = MessageResponse | MinePersonalError;
 export type GetTitleUpNextError = MessageResponse;
 
 export type PostTitleOpenError =
-  MessageResponse | WatchErrorResponse | EngineUnavailableResponse;
+  | MessageResponse
+  | TitleOpenConflict
+  | WatchErrorResponse
+  | EngineUnavailableResponse;
 
 export type GetTitleFilesError = MessageResponse;
 
@@ -23576,6 +23589,71 @@ export class HttpClient<SecurityDataType = unknown> {
 export class Api<
   SecurityDataType extends unknown,
 > extends HttpClient<SecurityDataType> {
+  /**
+   * No description
+   *
+   * @name ActivateList
+   * @request GET:/activate
+   */
+  activateList = (params: RequestParams = {}) =>
+    this.request<void, any>({
+      path: `/activate`,
+      method: "GET",
+      ...params,
+    });
+
+  /**
+   * No description
+   *
+   * @name ActivateJsList
+   * @request GET:/activate.js
+   */
+  activateJsList = (params: RequestParams = {}) =>
+    this.request<void, any>({
+      path: `/activate.js`,
+      method: "GET",
+      ...params,
+    });
+
+  /**
+   * No description
+   *
+   * @name ActivateQrJsList
+   * @request GET:/activate-qr.js
+   */
+  activateQrJsList = (params: RequestParams = {}) =>
+    this.request<void, any>({
+      path: `/activate-qr.js`,
+      method: "GET",
+      ...params,
+    });
+
+  /**
+   * No description
+   *
+   * @name GuestInvitesList
+   * @request GET:/guest-invites
+   */
+  guestInvitesList = (params: RequestParams = {}) =>
+    this.request<void, any>({
+      path: `/guest-invites`,
+      method: "GET",
+      ...params,
+    });
+
+  /**
+   * No description
+   *
+   * @name GuestInvitesJsList
+   * @request GET:/guest-invites.js
+   */
+  guestInvitesJsList = (params: RequestParams = {}) =>
+    this.request<void, any>({
+      path: `/guest-invites.js`,
+      method: "GET",
+      ...params,
+    });
+
   health = {
     /**
      * No description
@@ -23627,7 +23705,74 @@ export class Api<
       },
       params: RequestParams = {},
     ) =>
-      this.request<OverviewResponse, GetOverviewError>({
+      this.request<
+        {
+          startedAt: string;
+          version: string;
+          attention: AttentionItem[];
+          update?: OverviewUpdate;
+          load: {
+            cpuCores: number | null;
+            cpuCapacity: number | null;
+            memoryBytes: number | null;
+            memoryCacheBytes: number | null;
+            memoryLimit: number | null;
+            receiveBps: number | null;
+            sendBps: number | null;
+            history: {
+              time: number;
+              cpuPeak?: number | null;
+              cpuCores: number | null;
+              memoryBytes: number | null;
+              receiveBps: number | null;
+              sendBps: number | null;
+            }[];
+            historyRange: "1m" | "15m" | "1h" | "24h" | "7d" | "14d";
+            historyStepMs: number;
+            historyEnd: number;
+            playbackActive: boolean;
+            analysis: {
+              stage:
+                "credits" | "fingerprint" | "matching" | "waiting" | "paused";
+              checked: number;
+              total: number;
+            } | null;
+            thumbnails: {
+              checked: number;
+              total: number;
+            } | null;
+          };
+          downloads: {
+            total: number;
+            active: number;
+            downloadSpeed: number;
+            uploadSpeed: number;
+          };
+          storage: {
+            usedByCache: number;
+            cacheLimit: number | null;
+            free: number | null;
+            total: number | null;
+            minFree: number | null;
+            accountQuota?: true;
+          };
+          sources: {
+            ok: number;
+            total: number;
+          };
+          devices: {
+            total: number;
+            watching: number;
+          };
+          playback: PlaybackSettings | null;
+          backups: {
+            enabled: boolean;
+            lastSuccessAt?: string;
+            failing: boolean;
+          };
+        },
+        GetOverviewError
+      >({
         path: `/api/overview`,
         method: "GET",
         query: query,
@@ -30456,6 +30601,81 @@ export class Api<
         body: data,
         type: ContentType.Json,
         format: "json",
+        ...params,
+      }),
+  };
+  guest = {
+    /**
+     * No description
+     *
+     * @name GuestInviteProfilesList
+     * @request GET:/api/guest/invite-profiles
+     */
+    guestInviteProfilesList: (params: RequestParams = {}) =>
+      this.request<void, any>({
+        path: `/api/guest/invite-profiles`,
+        method: "GET",
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @name GuestInvitesCreate
+     * @request POST:/api/guest/invites
+     */
+    guestInvitesCreate: (
+      data: {
+        /**
+         * @format uuid
+         * @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+         */
+        profileId: string;
+        /**
+         * @minLength 1
+         * @maxLength 80
+         */
+        name: string;
+      },
+      params: RequestParams = {},
+    ) =>
+      this.request<void, any>({
+        path: `/api/guest/invites`,
+        method: "POST",
+        body: data,
+        type: ContentType.Json,
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @name GuestClaimCreate
+     * @request POST:/api/guest/claim
+     */
+    guestClaimCreate: (
+      data:
+        | {
+            /** @pattern ^[\w-]{43}$ */
+            token: string;
+            /**
+             * @minLength 6
+             * @maxLength 12
+             */
+            code: string;
+          }
+        | {
+            /** @pattern ^[\w-]{43}$ */
+            token: string;
+            browser: true;
+          },
+      params: RequestParams = {},
+    ) =>
+      this.request<void, any>({
+        path: `/api/guest/claim`,
+        method: "POST",
+        body: data,
+        type: ContentType.Json,
         ...params,
       }),
   };

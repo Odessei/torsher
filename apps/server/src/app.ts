@@ -8,6 +8,7 @@ import type { FastifyServerOptions } from 'fastify'
 import type { ClientDirs } from './static.ts'
 import type { ZodTypeProvider } from 'fastify-type-provider-zod'
 import cookie from '@fastify/cookie'
+import rateLimit from '@fastify/rate-limit'
 import cors from '@fastify/cors'
 import swagger from '@fastify/swagger'
 import Fastify from 'fastify'
@@ -111,6 +112,7 @@ export function createApp(
     exposedHeaders: ['X-Torsher-Request-Id'],
   })
   app.register(cookie)
+  app.register(rateLimit, { global: false })
   app.register(swagger, {
     openapi: {
       info: {

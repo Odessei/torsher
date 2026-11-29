@@ -5,6 +5,7 @@ import { config } from '../../config.ts'
 import { BodyTooLargeError, readBodyLimited } from '../net/body.ts'
 import {
   previewTrustedAddress,
+  trimTrailingPathSlashes,
   TrustedHttpError,
   trustedHttpRequest,
   trustedUrl,
@@ -16,9 +17,15 @@ const MAX_BYTES = 32 * 1024 * 1024
 const SMALL_RESPONSE = 64 * 1024
 const MAX_READ_TIME = 120_000
 
-const guid = z.string().regex(/^(?:[0-9a-f]{32}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i)
+const guid = z
+  .string()
+  .regex(/^(?:[0-9a-f]{32}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i)
 const identity = z.object({ Id: guid, Name: z.string() })
-const serverInfo = z.object({ Id: guid, ServerName: z.string(), Version: z.string() })
+const serverInfo = z.object({
+  Id: guid,
+  ServerName: z.string(),
+  Version: z.string(),
+})
 const authToken = z.object({ AccessToken: z.string().regex(/^[\w-]{1,256}$/) })
 const authorization = authToken.extend({ User: identity, ServerId: guid })
 const pageSchema = z.object({
@@ -30,7 +37,10 @@ const itemSchema = z.object({
   Id: guid,
   Type: z.enum(['Movie', 'Episode']),
   ProviderIds: z.record(z.string(), z.string()).nullish(),
-  UserData: z.object({ Played: z.literal(true), LastPlayedDate: z.string().nullish() }),
+  UserData: z.object({
+    Played: z.literal(true),
+    LastPlayedDate: z.string().nullish(),
+  }),
   SeriesId: guid.nullish(),
   ParentIndexNumber: z.int().nullish(),
   IndexNumber: z.int().nullish(),
@@ -83,29 +93,38 @@ function compactId(value: string) {
 }
 
 function label(value: string) {
-  return value.replace(/[\p{Cc}\p{Cf}]/gu, '').trim().slice(0, 160)
+  return value
+    .replace(/[\p{Cc}\p{Cf}]/gu, '')
+    .trim()
+    .slice(0, 160)
 }
 
 function baseUrl(input: string) {
   const url = trustedUrl(input)
-  const path = input.replace(/^https?:\/\/[^/]+/i, '').replace(/\/+$/, '')
+  const path = trimTrailingPathSlashes(input.replace(/^https?:\/\/[^/]+/i, ''))
   if (url.protocol !== 'https:' || input.includes('?'))
     throw new JellyfinImportError('address')
 
   for (const segment of path.slice(1).split('/')) {
     const decoded = decodeURIComponent(segment)
-    if (/^(?:\.|\.\.)$|[/%\\?#\p{Cc}\p{Cf}]/u.test(decoded) || (path && !decoded))
+    if (
+      /^(?:\.|\.\.)$|[/%\\?#\p{Cc}\p{Cf}]/u.test(decoded)
+      || (path && !decoded)
+    ) {
       throw new JellyfinImportError('address')
+    }
   }
 
-  url.pathname = url.pathname.replace(/\/+$/, '')
+  url.pathname = trimTrailingPathSlashes(url.pathname)
   return url
 }
 
-export async function resolveJellyfinTarget(input: string): Promise<JellyfinTarget> {
+export async function resolveJellyfinTarget(
+  input: string,
+): Promise<JellyfinTarget> {
   try {
     const base = baseUrl(input)
-    return { base, ...await previewTrustedAddress(base) }
+    return { base, ...(await previewTrustedAddress(base)) }
   }
   catch {
     throw new JellyfinImportError('address')
@@ -130,8 +149,13 @@ function providerIds(ids: Record<string, string> | null | undefined) {
   const tmdb = new Set<number>()
   const imdb = new Set<string>()
   for (const [key, value] of Object.entries(ids ?? {})) {
-    if (key.toLowerCase() === 'tmdb' && /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value)))
+    if (
+      key.toLowerCase() === 'tmdb'
+      && /^[1-9]\d*$/.test(value)
+      && Number.isSafeInteger(Number(value))
+    ) {
       tmdb.add(Number(value))
+    }
     if (key.toLowerCase() === 'imdb' && /^tt\d{7,20}$/.test(value))
       imdb.add(value)
   }
@@ -154,7 +178,10 @@ export async function readJellyfinSource(
   credentials: { username: string, password: string },
   signal: AbortSignal,
 ): Promise<JellyfinSource> {
-  const deadline = AbortSignal.any([signal, AbortSignal.timeout(MAX_READ_TIME)])
+  const deadline = AbortSignal.any([
+    signal,
+    AbortSignal.timeout(MAX_READ_TIME),
+  ])
   const deviceId = randomUUID()
   const agent = `MediaBrowser Client="Torsher", Device="Profile Import", DeviceId="${deviceId}", Version="${String(config.version).replace(/[^\w.-]/g, '')}"`
   const policy = {
@@ -195,7 +222,10 @@ export async function readJellyfinSource(
         throw new JellyfinImportError('response')
       if (options.logout)
         return
-      const body = await readBodyLimited(response, Math.min(remaining, options.maxBytes ?? remaining))
+      const body = await readBodyLimited(
+        response,
+        Math.min(remaining, options.maxBytes ?? remaining),
+      )
       remaining -= body.length
       return JSON.parse(body.toString('utf8')) as unknown
     }
@@ -224,11 +254,13 @@ export async function readJellyfinSource(
       const page = pageSchema.parse(data)
       if (page.TotalRecordCount > MAX_ITEMS)
         throw new JellyfinImportError('limit')
-      if ((page.StartIndex !== undefined && page.StartIndex !== startIndex)
+      if (
+        (page.StartIndex !== undefined && page.StartIndex !== startIndex)
         || (total !== undefined && total !== page.TotalRecordCount)
         || page.Items.length > PAGE_SIZE
         || startIndex + page.Items.length > page.TotalRecordCount
-        || (!page.Items.length && startIndex < page.TotalRecordCount)) {
+        || (!page.Items.length && startIndex < page.TotalRecordCount)
+      ) {
         throw new JellyfinImportError('response')
       }
       total = page.TotalRecordCount
@@ -250,30 +282,64 @@ export async function readJellyfinSource(
         const { Type } = raw as { Type?: unknown }
         if (Type !== 'Movie' && Type !== 'Episode')
           throw new JellyfinImportError('response')
-        items.push({ kind: Type === 'Movie' ? 'movie' : 'episode', ids: null, season: 0, episode: 0 })
+        items.push({
+          kind: Type === 'Movie' ? 'movie' : 'episode',
+          ids: null,
+          season: 0,
+          episode: 0,
+        })
         continue
       }
       const lastActivityAt = isoDate(item.UserData.LastPlayedDate)
       if (item.Type === 'Movie') {
-        items.push({ kind: 'movie', ids: providerIds(item.ProviderIds), season: 0, episode: 0, lastActivityAt })
+        items.push({
+          kind: 'movie',
+          ids: providerIds(item.ProviderIds),
+          season: 0,
+          episode: 0,
+          lastActivityAt,
+        })
         continue
       }
-      const { SeriesId, ParentIndexNumber: season, IndexNumber: episode, IndexNumberEnd: end } = item
-      if (!SeriesId || season == null || season < 0 || !episode || episode < 1 || (end != null && end !== episode)) {
+      const {
+        SeriesId,
+        ParentIndexNumber: season,
+        IndexNumber: episode,
+        IndexNumberEnd: end,
+      } = item
+      if (
+        !SeriesId
+        || season == null
+        || season < 0
+        || !episode
+        || episode < 1
+        || (end != null && end !== episode)
+      ) {
         items.push({ kind: 'episode', ids: null, season: 0, episode: 0 })
         continue
       }
       const id = compactId(SeriesId)
       if (!parents.has(id)) {
-        const parent = await request(`Items/${id}`, { userId }, { maxBytes: SMALL_RESPONSE }).catch((error: unknown) => {
-          if (error instanceof JellyfinImportError && error.kind === 'unsupported')
+        const parent = await request(
+          `Items/${id}`,
+          { userId },
+          { maxBytes: SMALL_RESPONSE },
+        ).catch((error: unknown) => {
+          if (
+            error instanceof JellyfinImportError
+            && error.kind === 'unsupported'
+          ) {
             return null
+          }
           throw error
         })
         const parsed = seriesSchema.safeParse(parent)
-        parents.set(id, parsed.success && compactId(parsed.data.Id) === id
-          ? providerIds(parsed.data.ProviderIds)
-          : null)
+        parents.set(
+          id,
+          parsed.success && compactId(parsed.data.Id) === id
+            ? providerIds(parsed.data.ProviderIds)
+            : null,
+        )
       }
       const ids = providerIds(item.ProviderIds)
       items.push({
@@ -291,20 +357,35 @@ export async function readJellyfinSource(
   let source: Omit<JellyfinSource, 'logoutWarning'> | undefined
   let failure: JellyfinImportError | undefined
   try {
-    const server = serverInfo.parse(await request('System/Info/Public', undefined, { maxBytes: SMALL_RESPONSE }))
+    const server = serverInfo.parse(
+      await request('System/Info/Public', undefined, {
+        maxBytes: SMALL_RESPONSE,
+      }),
+    )
     if (!/^10\.11(?:\.|$)/.test(server.Version))
       throw new JellyfinImportError('unsupported')
 
     const auth = await request('Users/AuthenticateByName', undefined, {
-      body: JSON.stringify({ Username: credentials.username, Pw: credentials.password }),
+      body: JSON.stringify({
+        Username: credentials.username,
+        Pw: credentials.password,
+      }),
       maxBytes: SMALL_RESPONSE,
-    }).finally(() => { credentials.password = '' })
+    }).finally(() => {
+      credentials.password = ''
+    })
     // Retain a valid token for logout even if the remainder of the response is invalid.
     token = authToken.safeParse(auth).data?.AccessToken
     const issued = authorization.parse(auth)
-    const user = identity.parse(await request('Users/Me', undefined, { maxBytes: SMALL_RESPONSE }))
-    if (compactId(server.Id) !== compactId(issued.ServerId) || compactId(user.Id) !== compactId(issued.User.Id))
+    const user = identity.parse(
+      await request('Users/Me', undefined, { maxBytes: SMALL_RESPONSE }),
+    )
+    if (
+      compactId(server.Id) !== compactId(issued.ServerId)
+      || compactId(user.Id) !== compactId(issued.User.Id)
+    ) {
       throw new JellyfinImportError('response')
+    }
 
     const userId = compactId(user.Id)
     source = {

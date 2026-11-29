@@ -74,6 +74,7 @@ export const libraryNotifyRoutes: FastifyPluginAsyncZod = async (app) => {
     '',
     {
       onRequest: requireSameOriginRead,
+      config: { rateLimit: { max: 120, timeWindow: 60_000 } },
       schema: {
         operationId: 'getLibraryNotify',
         tags: ['Storage'],

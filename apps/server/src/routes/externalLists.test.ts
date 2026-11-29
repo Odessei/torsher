@@ -106,6 +106,16 @@ async function keyOf(apiKey: string | null) {
   })
 }
 
+it('rate limits repeated authenticated settings reads', async () => {
+  const request = { url: path, cookies, remoteAddress: '198.51.100.25' }
+  for (let count = 0; count < 120; count++)
+    expect((await app.inject(request)).statusCode).toBe(200)
+
+  const limited = await app.inject(request)
+  expect(limited.statusCode).toBe(429)
+  expect(limited.headers['retry-after']).toBeDefined()
+})
+
 async function begin(source: number, target = profileId) {
   const response = await app.inject({
     method: 'POST',
