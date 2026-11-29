@@ -12,11 +12,9 @@ import type {
   ShortageKind,
   StoredTorrent,
 } from './eviction.ts'
-import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { eq } from 'drizzle-orm'
 import { storageLocation, storagePath, torrentDir } from './paths.ts'
-import { config } from '../../config.ts'
 import { getDb } from '../../db/index.ts'
 import { torrents } from '../../db/schema.ts'
 import {
@@ -34,6 +32,7 @@ import { librarySharesVolume } from '../library/link.ts'
 import { logFor, throttleLog } from '../logs/index.ts'
 import type { StorageFolder } from './folders.ts'
 import type { StorageKind } from './paths.ts'
+import type { DiskUsage } from './disk.ts'
 import { diskUsage } from './disk.ts'
 import { storageFolder, volumeKey } from './folders.ts'
 import { evictionQueue, planEviction, withoutSkipped } from './eviction.ts'
@@ -81,10 +80,7 @@ export class InsufficientStorageError extends Error {
   }
 }
 
-interface Volume {
-  total: number
-  free: number
-}
+type Volume = DiskUsage
 
 interface PendingSpace {
   torrent: Torrent
@@ -439,7 +435,6 @@ export interface SpaceRequest {
   forceDirectory?: boolean
   diskProgress?: { dir: string, files: number[] }
   retention?: Torrent['retention']
-  checkAccountQuota?: boolean
 }
 
 function diskProgress(
@@ -583,6 +578,8 @@ function sizeOf(items: StoredTorrent[]) {
   return items.reduce((total, item) => total + item.size, 0)
 }
 
+let lastQuotaEvictionSample: number | undefined
+
 /**
  * Лимит кэша — один на все тома, запас свободного места — на каждом томе
  * свой: удаление кэша с другого тома место на этом не освобождает
@@ -648,42 +645,6 @@ async function runEnforce(
     )
   }
 
-  const quotaFile = request?.checkAccountQuota && config.accountQuotaFile
-  if (need && quotaFile) {
-    const { limitBytes, usedBytes, sampledAt } = JSON.parse(
-      await readFile(quotaFile, 'utf8'),
-    )
-    const age = Date.now() / 1000 - sampledAt
-    if (
-      !Number.isSafeInteger(limitBytes)
-      || limitBytes <= 0
-      || !Number.isSafeInteger(usedBytes)
-      || usedBytes < 0
-      || !Number.isSafeInteger(sampledAt)
-      || age < -5
-      || age > 150
-    ) {
-      throw new Error('Account quota is unavailable')
-    }
-    const free = Math.max(0, limitBytes - usedBytes)
-    const reserved = [...outstanding.volumes.values()].reduce(
-      (total, bytes) => total + bytes,
-      0,
-    )
-    const minFree = minFreeOf({ total: limitBytes, free })
-    const available = Math.max(0, free - reserved - minFree)
-    if (need.bytes > available) {
-      throw new InsufficientStorageError({
-        kind: 'no_space',
-        needed: need.bytes,
-        available,
-        free,
-        minFree,
-        cacheLimit: policy.cacheLimit,
-      })
-    }
-  }
-
   const cacheInput: EvictionInput = {
     torrents: stored,
     cacheLimit: policy.cacheLimit - outstanding.cache,
@@ -697,8 +658,13 @@ async function runEnforce(
     const reserved = outstanding.volumes.get(key) ?? 0
     volume = { ...volume, free: volume.free - reserved }
     const onVolume = stored.filter(item => item.volume === key)
+    // The external sample may still include files removed on the previous pass.
+    const waitingForSample = volume.quotaSampledAt !== undefined
+      && volume.quotaSampledAt === lastQuotaEvictionSample
     const input: EvictionInput = {
-      torrents: onVolume.filter(item => !fromCache.has(item.id)),
+      torrents: waitingForSample
+        ? []
+        : onVolume.filter(item => !fromCache.has(item.id)),
       cacheLimit: Number.POSITIVE_INFINITY,
       minFree: minFreeOf(volume),
       free:
@@ -728,6 +694,13 @@ async function runEnforce(
       evicted.add(id)
     else skipped.add(id)
   }
+
+  const reclaimedSample = volumes.find(item =>
+    item.volume.quotaSampledAt !== undefined
+    && item.onVolume.some(entry => evicted.has(entry.id)),
+  )?.volume.quotaSampledAt
+  if (reclaimedSample !== undefined)
+    lastQuotaEvictionSample = reclaimedSample
 
   const plannedIds = new Set(planned)
   const plannedSize = sizeOf(stored.filter(item => plannedIds.has(item.id)))
@@ -1016,10 +989,10 @@ export async function getStorageOverview(
   const cacheUsed = sum('cache')
   const keptUsed = sum('keep')
   const library = libraryUsage()
-  // Библиотека на другом томе место загрузок не занимает
+  // Shared bytes have already been removed from the torrent categories above.
   const libraryOwn
     = (snapshot?.librarySharesVolume ?? librarySharesVolume())
-      ? library.used - library.shared
+      ? library.used
       : 0
 
   return {
