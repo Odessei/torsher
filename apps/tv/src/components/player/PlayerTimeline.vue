@@ -6,6 +6,7 @@ import { formatDuration } from '../../lib/player.ts'
 const props = defineProps<{
   position: number
   duration: number
+  rotation: number
   /** До какой секунды видео уже скачано подряд */
   bufferEnd: number
   /** Цель перемотки, пока её набирают стрелками */
@@ -44,11 +45,13 @@ function onClick(event: MouseEvent) {
   }
 
   const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
+  const fraction = props.rotation > 0
+    ? (event.clientY - rect.top) / rect.height
+    : props.rotation < 0
+      ? (rect.bottom - event.clientY) / rect.height
+      : (event.clientX - rect.left) / rect.width
 
-  emit(
-    'seek',
-    Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width)),
-  )
+  emit('seek', Math.min(1, Math.max(0, fraction)))
 }
 </script>
 

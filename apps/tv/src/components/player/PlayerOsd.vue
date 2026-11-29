@@ -24,6 +24,9 @@ const props = defineProps<{
   subtitle: string
   position: number
   duration: number
+  rotation: number
+  canFullscreen: boolean
+  fullscreen: boolean
   speed: number
   bufferEnd: number
   scrubTarget: number | null
@@ -55,6 +58,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   toggle: []
+  toggleFullscreen: []
   seek: [fraction: number]
   tracks: [kind: 'audio' | 'subtitles']
   panel: [kind: 'episodes' | 'source' | 'settings']
@@ -182,6 +186,7 @@ const peersText = computed(() => {
         <PlayerTimeline
           :position="position"
           :duration="duration"
+          :rotation="rotation"
           :buffer-end="bufferEnd"
           :scrub-target="scrubTarget"
           @toggle="emit('toggle')"
@@ -278,6 +283,15 @@ const peersText = computed(() => {
           <!-- Настройки — значком в своём блоке у правого края: кнопки ряда
                сжимаются до него, но не наезжают -->
           <template #end>
+            <ActionButton
+              v-if="canFullscreen"
+              v-focusable
+              icon-only
+              :icon="fullscreen ? 'exitFullscreen' : 'fullscreen'"
+              :label="t(fullscreen ? 'playerDisplay.exitFullscreen' : 'playerDisplay.fullscreen')"
+              class="osd__button osd__button--round"
+              @click="emit('toggleFullscreen')"
+            />
             <ActionButton
               v-focusable
               icon-only
