@@ -11,7 +11,7 @@ const sampledAt = Math.floor(Date.now() / 1000)
 beforeEach(() => {
   vi.resetAllMocks()
   vi.stubEnv('TORSHER_ACCOUNT_QUOTA_FILE', quotaFile)
-  vi.mocked(statfs).mockResolvedValue({ bsize: 1024, blocks: 1000, bavail: 800, files: 0, ffree: 0, type: 0 })
+  vi.mocked(statfs).mockResolvedValue({ bsize: 1024, frsize: 1024, blocks: 1000, bfree: 800, bavail: 800, files: 0, ffree: 0, type: 0 })
   vi.mocked(stat).mockImplementation(async path => ({ dev: path === '/other' ? 2 : 1 }) as Awaited<ReturnType<typeof stat>>)
   vi.mocked(readFile).mockResolvedValue(JSON.stringify({ limitBytes: 512_000, usedBytes: 384_000, sampledAt }))
 })
@@ -24,7 +24,7 @@ describe('account disk capacity', () => {
   })
 
   it('keeps the physical free space of any volume when it is the stricter bound', async () => {
-    vi.mocked(statfs).mockResolvedValue({ bsize: 1024, blocks: 1000, bavail: 20, files: 0, ffree: 0, type: 0 })
+    vi.mocked(statfs).mockResolvedValue({ bsize: 1024, frsize: 1024, blocks: 1000, bfree: 20, bavail: 20, files: 0, ffree: 0, type: 0 })
     await expect(diskUsage(config.dataDir)).resolves.toEqual({ total: 512_000, free: 20_480 })
     await expect(diskUsage('/other')).resolves.toEqual({ total: 1_024_000, free: 20_480 })
   })
