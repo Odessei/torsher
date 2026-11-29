@@ -206,3 +206,29 @@ from CI on the base branch. The importer marks Appbox `confirmed` only
 after successful CI for that merged revision and a matching running image.
 Supply a digest for a rebuild or fork and use a version only for a distinct
 vendor release. Keep the plan and the journal outside the public repository.
+
+## Cross-seeding
+
+The Appbox cross-seed timer searches enabled Prowlarr and configured Jackett
+indexers for each completed Torsher download. New torrents and tracker sources
+enter the next scan. Misses are revisited daily. Transient failures retry after
+15 minutes. Results are recorded in the private state directory.
+
+Install the three `cross_seed*.py` modules under
+`~/.local/state/torsher-cross-seed/tools` and the service and timer under the
+user systemd configuration. The host needs `qbittorrent-nox`, `bwrap` and
+access to the Torsher Compose deployment. Keep `policy.json` in the state
+directory with mode `0600`. Its optional `trackers` object maps
+`manager:definition` or `manager:display name` to an `instance` name and
+allowed announce `domains`. Use the same instance name for two definitions
+of the same site. Set `work_per_scan` to control the batch size. Run
+`cross_seed.py --inventory` to check discovery before activating the timer.
+
+The scanner uses complete, piece-verified BitTorrent v1 data. It starts a
+loopback-only client per destination and provides read-only access to existing
+files. Each client receives only the announce URLs assigned to that tracker.
+Existing Torsher jobs are preserved. Check the tracker response and uploaded
+bytes in the seed client to distinguish a registered seed from a transfer.
+
+To stop the scanner, disable `appbox-cross-seed.timer` and stop the service.
+The `torsher-cross-seed@` instances can also be stopped independently.
