@@ -1,0 +1,12 @@
+[Unit]
+Description=Find cross-seeds for completed Torsher downloads
+After=network-online.target
+
+[Service]
+Type=oneshot
+UMask=0077
+Nice=10
+IOSchedulingClass=idle
+Environment=DOCKER_HOST=unix://%h/.docker/run/docker.sock
+ExecStart=/usr/bin/python3 -B %h/.local/state/torsher-cross-seed/tools/cross_seed.py
+TimeoutStartSec=55min
