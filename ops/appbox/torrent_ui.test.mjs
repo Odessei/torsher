@@ -1,18 +1,22 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
-import { mkdtemp, mkdir, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { test } from 'node:test'
+// eslint-disable-next-line test/no-import-node-test -- Appbox tests run without a package install.
+import { it } from 'node:test'
 import { crossSeedJobs, qbJobs, render, torsherJobs, webServer } from './torrent_ui.mjs'
 
 const main = {
-  name: 'Example <img src=x>', state: 'downloading', progress: { downloaded: 3, wanted: 4 },
-  downloadSpeed: 1e6, uploadSpeed: 1000,
+  name: 'Example <img src=x>',
+  state: 'downloading',
+  progress: { downloaded: 3, wanted: 4 },
+  downloadSpeed: 1e6,
+  uploadSpeed: 1000,
 }
 const cross = { name: 'Example seed', state: 'uploading', progress: 1, upspeed: 5e6 }
 
-test('combines job progress with searchable client and tracker labels', () => {
+it('combines job progress with searchable client and tracker labels', () => {
   const rows = [...torsherJobs({ items: [main] }), ...qbJobs([cross], 'example-tracker')]
   assert.equal(rows[0].progress, 0.75)
   assert.equal(rows[1].status, 'Раздаётся')
@@ -22,23 +26,26 @@ test('combines job progress with searchable client and tracker labels', () => {
   assert.match(render(rows, [], '\"><script>'), /&quot;&gt;&lt;script&gt;/)
 })
 
-test('discovers clients and distinguishes missing control files from unreachable clients', async t => {
+it('discovers clients and distinguishes missing control files from unreachable clients', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'torrent-ui-'))
   t.after(() => rm(root, { recursive: true }))
   for (const name of ['example-tracker', 'offline', 'tools', '.partial']) await mkdir(join(root, name))
   const result = await crossSeedJobs(root, async (_, tracker) => {
-    if (tracker === 'tools') throw Object.assign(new Error(), { code: 'ENOENT' })
-    if (tracker === 'offline') throw new Error()
+    if (tracker === 'tools')
+      throw Object.assign(new Error('No client settings'), { code: 'ENOENT' })
+    if (tracker === 'offline')
+      throw new Error('Client connection failed')
     return qbJobs([cross], tracker)
   })
   assert.equal(result.items.length, 1)
   assert.deepEqual(result.failed, ['offline'])
 })
 
-test('reads both clients only after an owner check and never caches results', async t => {
+it('reads both clients only after an owner check and never caches results', async (t) => {
   let bridgeCalls = 0
   const server = webServer(async (path, cookie) => {
-    if (cookie !== 'test-owner=1') return new Response(null, { status: 403 })
+    if (cookie !== 'test-owner=1')
+      return new Response(null, { status: 403 })
     return Response.json(path.endsWith('/settings/torrent') ? { activeStreams: 0 } : { items: [main] })
   }, async () => {
     bridgeCalls++

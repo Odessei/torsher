@@ -1,21 +1,39 @@
+import { Buffer } from 'node:buffer'
 import { constants } from 'node:fs'
 import { chmod, open, readdir } from 'node:fs/promises'
 import { createServer, get } from 'node:http'
 import { join } from 'node:path'
+import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 
 const pagePath = '/torrent-ui/'
 const number = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 })
 const statuses = new Map(Object.entries({
-  idle: 'Ожидание', partial: 'Частично скачана', queued: 'В очереди',
-  downloading: 'Скачивается', stalled: 'Ждёт пиров', seeding: 'Раздаётся',
-  complete: 'Скачана', paused: 'Пауза', uploading: 'Раздаётся',
-  stalledUP: 'Ждёт подключений', stalledDL: 'Ждёт пиров',
-  stoppedUP: 'Остановлена', stoppedDL: 'Остановлена', checkingUP: 'Проверка',
-  checkingDL: 'Проверка', checkingResumeData: 'Проверка', queuedUP: 'В очереди',
-  queuedDL: 'В очереди', forcedUP: 'Раздаётся', forcedDL: 'Скачивается',
-  metaDL: 'Получает метаданные', forcedMetaDL: 'Получает метаданные',
-  error: 'Ошибка', missingFiles: 'Файлы отсутствуют', moving: 'Перемещение',
+  idle: 'Ожидание',
+  partial: 'Частично скачана',
+  queued: 'В очереди',
+  downloading: 'Скачивается',
+  stalled: 'Ждёт пиров',
+  seeding: 'Раздаётся',
+  complete: 'Скачана',
+  paused: 'Пауза',
+  uploading: 'Раздаётся',
+  stalledUP: 'Ждёт подключений',
+  stalledDL: 'Ждёт пиров',
+  stoppedUP: 'Остановлена',
+  stoppedDL: 'Остановлена',
+  checkingUP: 'Проверка',
+  checkingDL: 'Проверка',
+  checkingResumeData: 'Проверка',
+  queuedUP: 'В очереди',
+  queuedDL: 'В очереди',
+  forcedUP: 'Раздаётся',
+  forcedDL: 'Скачивается',
+  metaDL: 'Получает метаданные',
+  forcedMetaDL: 'Получает метаданные',
+  error: 'Ошибка',
+  missingFiles: 'Файлы отсутствуют',
+  moving: 'Перемещение',
 }))
 
 function amount(value) {
@@ -23,37 +41,52 @@ function amount(value) {
 }
 
 function rate(value) {
-  if (!value) return '—'
-  if (value >= 1e6) return `${number.format(value / 1e6)} МБ/с`
-  if (value >= 1e3) return `${number.format(value / 1e3)} КБ/с`
+  if (!value)
+    return '—'
+  if (value >= 1e6)
+    return `${number.format(value / 1e6)} МБ/с`
+  if (value >= 1e3)
+    return `${number.format(value / 1e3)} КБ/с`
   return `${number.format(value)} Б/с`
 }
 
 function escape(value) {
   return String(value).replace(/[&<>"']/g, char => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    '\'': '&#39;',
   }[char]))
 }
 
 export function torsherJobs(data) {
-  if (!Array.isArray(data.items)) throw new Error('Unexpected torrent list')
+  if (!Array.isArray(data.items))
+    throw new Error('Unexpected torrent list')
   return data.items.map(item => ({
     name: String(item.name || 'Без названия'),
     source: String(item.primaryTrackerHost || 'Torsher'),
     client: 'Torsher',
     status: item.streaming ? 'Идёт просмотр' : item.error ? 'Ошибка' : statuses.get(item.state) || 'Неизвестно',
-    progress: item.state === 'complete' || item.state === 'seeding' ? 1
+    progress: item.state === 'complete' || item.state === 'seeding'
+      ? 1
       : amount(item.progress?.downloaded) / (amount(item.progress?.wanted) || Infinity),
-    download: amount(item.downloadSpeed), upload: amount(item.uploadSpeed),
+    download: amount(item.downloadSpeed),
+    upload: amount(item.uploadSpeed),
   }))
 }
 
 export function qbJobs(items, tracker) {
-  if (!Array.isArray(items)) throw new Error('Unexpected torrent list')
+  if (!Array.isArray(items))
+    throw new Error('Unexpected torrent list')
   return items.map(item => ({
-    name: String(item.name || 'Без названия'), source: tracker, client: 'Cross-seed',
-    status: statuses.get(item.state) || 'Неизвестно', progress: amount(item.progress),
-    download: amount(item.dlspeed), upload: amount(item.upspeed),
+    name: String(item.name || 'Без названия'),
+    source: tracker,
+    client: 'Cross-seed',
+    status: statuses.get(item.state) || 'Неизвестно',
+    progress: amount(item.progress),
+    download: amount(item.dlspeed),
+    upload: amount(item.upspeed),
   }))
 }
 
@@ -65,7 +98,8 @@ async function readControl(path) {
       throw new Error('Invalid control permissions')
     }
     return JSON.parse(await file.readFile('utf8'))
-  } finally {
+  }
+  finally {
     await file.close()
   }
 }
@@ -78,20 +112,28 @@ async function fetchQbJobs(path, tracker) {
   const base = `http://127.0.0.1:${webPort}`
   const options = { redirect: 'error', signal: AbortSignal.timeout(4000) }
   const login = await fetch(`${base}/api/v2/auth/login`, {
-    ...options, method: 'POST', headers: { referer: `${base}/` },
+    ...options,
+    method: 'POST',
+    headers: { referer: `${base}/` },
     body: new URLSearchParams({ username: 'admin', password }),
   })
   const cookie = /^SID=[^;\s]+/.exec(login.headers.get('set-cookie') || '')?.[0]
-  if (!login.ok || !cookie || (await login.text()).trim() !== 'Ok.') throw new Error('Client login failed')
+  if (!login.ok || !cookie || (await login.text()).trim() !== 'Ok.')
+    throw new Error('Client login failed')
   try {
     const response = await fetch(`${base}/api/v2/torrents/info`, {
-      ...options, headers: { referer: `${base}/`, cookie },
+      ...options,
+      headers: { referer: `${base}/`, cookie },
     })
-    if (!response.ok) throw new Error('Client query failed')
+    if (!response.ok)
+      throw new Error('Client query failed')
     return qbJobs(await response.json(), tracker)
-  } finally {
+  }
+  finally {
     await fetch(`${base}/api/v2/auth/logout`, {
-      ...options, method: 'POST', headers: { referer: `${base}/`, cookie },
+      ...options,
+      method: 'POST',
+      headers: { referer: `${base}/`, cookie },
     }).catch(() => {})
   }
 }
@@ -102,7 +144,8 @@ export async function crossSeedJobs(root, list = fetchQbJobs) {
   const results = await Promise.all(clients.map(async ({ name }) => {
     try {
       return { items: await list(join(root, name), name), failed: [] }
-    } catch (error) {
+    }
+    catch (error) {
       return { items: [], failed: error.code === 'ENOENT' ? [] : [name] }
     }
   }))
@@ -111,13 +154,15 @@ export async function crossSeedJobs(root, list = fetchQbJobs) {
 
 function readBridge(socketPath) {
   return new Promise((resolve, reject) => {
-    const request = get({ socketPath, path: '/jobs', signal: AbortSignal.timeout(6500) }, async response => {
+    const request = get({ socketPath, path: '/jobs', signal: AbortSignal.timeout(6500) }, async (response) => {
       try {
-        if (response.statusCode !== 200) throw new Error('Bridge unavailable')
+        if (response.statusCode !== 200)
+          throw new Error('Bridge unavailable')
         const chunks = []
         for await (const chunk of response) chunks.push(chunk)
         resolve(JSON.parse(Buffer.concat(chunks)))
-      } catch (error) {
+      }
+      catch (error) {
         reject(error)
       }
     })
@@ -131,7 +176,7 @@ export function render(items, failed, search = '', client = '') {
   const visible = items.filter(item => (!client || item.client === client)
     && `${item.name} ${item.source} ${item.status}`.toLocaleLowerCase('ru').includes(query))
     .sort((a, b) => b.download - a.download || b.upload - a.upload || a.name.localeCompare(b.name, 'ru'))
-  const rows = visible.map(item => {
+  const rows = visible.map((item) => {
     const done = Math.min(100, amount(item.progress) * 100)
     return `<tr><th scope="row">${escape(item.name)}<small>${escape(item.source)} · ${escape(item.client)}</small></th><td>${escape(item.status)}</td><td><progress max="100" value="${done}" aria-label="Прогресс"></progress>${number.format(done)}%</td><td>${rate(item.download)}</td><td>${rate(item.upload)}</td></tr>`
   }).join('')
@@ -148,12 +193,13 @@ export function webServer(torsher, bridge) {
   return createServer(async (req, res) => {
     res.setHeader('Cache-Control', 'no-store')
     res.setHeader('X-Content-Type-Options', 'nosniff')
-    res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'")
+    res.setHeader('Content-Security-Policy', 'default-src \'none\'; style-src \'unsafe-inline\'; frame-ancestors \'none\'; form-action \'self\'; base-uri \'none\'')
     res.setHeader('Referrer-Policy', 'no-referrer')
     let url
     try {
       url = new URL(req.url, 'http://localhost')
-    } catch {
+    }
+    catch {
       res.writeHead(400).end()
       return
     }
@@ -174,12 +220,15 @@ export function webServer(torsher, bridge) {
         res.writeHead(owner.status).end('Owner session required')
         return
       }
-      if (!owner.ok || !Number.isInteger((await owner.json()).activeStreams)) throw new Error('Owner check failed')
+      if (!owner.ok || !Number.isInteger((await owner.json()).activeStreams))
+        throw new Error('Owner check failed')
       const results = await Promise.allSettled([
-        torsher('/api/torrents', cookie).then(async response => {
-          if (!response.ok) throw new Error('Torsher query failed')
+        torsher('/api/torrents', cookie).then(async (response) => {
+          if (!response.ok)
+            throw new Error('Torsher query failed')
           return torsherJobs(await response.json())
-        }), bridge(),
+        }),
+        bridge(),
       ])
       const [main, cross] = results
       const items = [...(main.value || []), ...(cross.value?.items || [])]
@@ -187,7 +236,8 @@ export function webServer(torsher, bridge) {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(
         render(items, failed, (url.searchParams.get('q') || '').slice(0, 200), url.searchParams.get('client') || ''),
       )
-    } catch {
+    }
+    catch {
       res.writeHead(503).end('Torrent UI unavailable')
     }
   })
@@ -206,15 +256,20 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
         const result = await crossSeedJobs(upstream)
         res.setHeader('Content-Type', 'application/json')
         res.end(JSON.stringify(result))
-      } catch {
+      }
+      catch {
         res.writeHead(503).end()
       }
     }).listen(socketPath, () => chmod(socketPath, 0o600).catch(() => process.exit(1)))
-  } else if (role === 'web' && socketPath && upstream) {
+  }
+  else if (role === 'web' && socketPath && upstream) {
     webServer((path, cookie) => fetch(`${upstream}${path}`, {
-      headers: { cookie }, redirect: 'error', signal: AbortSignal.timeout(6000),
+      headers: { cookie },
+      redirect: 'error',
+      signal: AbortSignal.timeout(6000),
     }), () => readBridge(socketPath)).listen(8080, '0.0.0.0')
-  } else {
+  }
+  else {
     process.exitCode = 2
   }
 }
