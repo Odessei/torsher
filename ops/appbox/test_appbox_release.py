@@ -1,5 +1,6 @@
 from contextlib import ExitStack
 import json
+import hashlib
 import sys
 import tempfile
 import unittest
@@ -10,7 +11,8 @@ from unittest.mock import Mock, patch
 if sys.platform == "win32":
     sys.modules.setdefault("fcntl", SimpleNamespace(LOCK_EX=1, LOCK_NB=2, flock=Mock()))
 
-from appbox_release import GitHub, Hold, complete_transaction, deploy, main, runtime_guard
+from appbox_release import GitHub, Hold, complete_transaction, deploy, main, runtime_guard, verified_tv_changes
+from publish_tv_bundle import bundle_files, publish
 
 
 SHA = "a" * 40
@@ -83,6 +85,29 @@ class RuntimeGuardTests(unittest.TestCase):
         with self.assertRaisesRegex(Hold, "database_change_requires_review"):
             runtime_guard(mounts, {"apps/server/src/db/schema.ts"})
 
+    def test_verified_tv_rebase_only_covers_changes_through_the_recorded_revision(self):
+        frontend = {"apps/tv/src/App.vue"}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            source = root / "dist"
+            source.mkdir()
+            index = source / "index.html"
+            index.write_bytes(b"verified bundle")
+            mounts = [{"Destination": "/app/tv/dist", "Source": str(source), "Type": "bind", "RW": False}]
+            evidence = {"revision": OLD, "source": str(source),
+                        "files": {"index.html": hashlib.sha256(index.read_bytes()).hexdigest()}}
+            marker = root / "verified-tv.json"
+            marker.write_text(json.dumps(evidence))
+            with patch("appbox_release.read_cookie", side_effect=lambda path: path.read_bytes()), \
+                 patch("appbox_release.git_changes", return_value=set()) as diff:
+                verified = verified_tv_changes(root, REPO["full_name"], SHA, mounts, frontend)
+                diff.assert_called_once_with(root, REPO["full_name"], OLD, SHA)
+                runtime_guard(mounts, frontend, verified)
+                with self.assertRaisesRegex(Hold, "runtime_override_requires_rebase"):
+                    runtime_guard(mounts, frontend, frontend)
+                index.write_bytes(b"locally modified bundle")
+                self.assertIsNone(verified_tv_changes(root, REPO["full_name"], SHA, mounts, frontend))
+
 
 class SwitchTests(unittest.TestCase):
     def test_failed_candidate_rolls_back_once_and_records_previous_image(self):
@@ -103,6 +128,28 @@ class SwitchTests(unittest.TestCase):
             self.assertTrue(hold.is_file())
             journal.write.assert_called_once_with("release_rolled_back", revision=SHA,
                                                   runningRevision=OLD, image="previous")
+
+    def test_static_publish_rolls_back_the_entrypoint_if_public_smoke_fails(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            source, live, backup = (root / name for name in ("candidate", "live", "backup"))
+            for path in (source, live):
+                (path / "assets").mkdir(parents=True)
+            (source / "index.html").write_bytes(b"new")
+            (source / "assets" / "app-new.js").write_bytes(b"new script")
+            (source / "assets" / "app-new.css").write_bytes(b"new styles")
+            (live / "index.html").write_bytes(b"old")
+            (live / "assets" / "torsher-guest-update.json").write_bytes(b"apk manifest")
+
+            def check():
+                self.assertEqual((live / "index.html").read_bytes(), b"new")
+                self.assertTrue((live / "assets" / "app-new.js").is_file())
+                raise Hold("failed_smoke")
+
+            with patch("publish_tv_bundle.os.fchmod", create=True), self.assertRaisesRegex(Hold, "failed_smoke"):
+                publish(source, live, bundle_files(source), backup, check)
+            self.assertEqual((live / "index.html").read_bytes(), b"old")
+            self.assertEqual((live / "assets" / "torsher-guest-update.json").read_bytes(), b"apk manifest")
 
 
 class ScheduleTests(unittest.TestCase):

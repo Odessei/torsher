@@ -31,6 +31,8 @@ CHECKS = ("ci.yml", "secret-scan.yml", "appbox-security.yml")
 CONTENTS = {"image.oci.tar", "image.docker.tar", "config-id.txt", "scan.json", "checksums.txt"}
 COMPOSE_LABEL = "com.docker.compose."
 SERVICE = "torsher"
+TV_DIST = "/app/tv/dist"
+TV_INPUTS = ("apps/tv/", "packages/", "pnpm-lock.yaml", "Dockerfile")
 
 
 class Hold(Exception):
@@ -230,13 +232,40 @@ def git_changes(root, repo, old, new):
     return set(run(*command, "diff", "--name-only", "-z", old, new).decode().split("\0"))
 
 
-def runtime_guard(mounts, changes):
+def verified_tv_changes(root, repo, sha, mounts, changes):
+    marker = root / "verified-tv.json"
+    if not marker.is_file() or not any(path.startswith(TV_INPUTS) for path in changes):
+        return None
+    mount = next((mount for mount in mounts if mount["Destination"] == TV_DIST), None)
+    if not mount or mount["RW"] or mount["Type"] != "bind":
+        return None
+    try:
+        evidence = json.loads(read_cookie(marker))
+        source = Path(mount["Source"]).resolve()
+        revision, files = evidence["revision"], evidence["files"]
+        if (source != Path(evidence["source"]) or not SHA.fullmatch(revision)
+                or not isinstance(files, dict) or "index.html" not in files):
+            return None
+        for name, checksum in files.items():
+            if not re.fullmatch(r"(?:assets/)?[a-zA-Z0-9_][a-zA-Z0-9_.-]*", name):
+                return None
+            path = source / name
+            if (path.resolve() != path or not path.is_file() or path.stat().st_size > 32 * 1024 * 1024
+                    or file_digest(path) != checksum):
+                return None
+    except (TypeError, ValueError, KeyError, OSError):
+        return None
+    return git_changes(root, repo, revision, sha)
+
+
+def runtime_guard(mounts, changes, tv_changes=None):
     if any(path.startswith("apps/server/src/db/") for path in changes):
         raise Hold("database_change_requires_review")
     if any(path.startswith("ops/appbox/compose.") for path in changes):
         raise Hold("dependency_group_requires_review")
     for mount in mounts:
         destination = mount["Destination"]
+        mount_changes = changes
         if destination == "/data":
             continue
         if mount["RW"] or mount["Type"] != "bind":
@@ -244,8 +273,10 @@ def runtime_guard(mounts, changes):
         if destination.startswith("/run/"):
             # Read-only runtime configuration and status do not overlay packaged source.
             continue
-        if destination == "/app/tv/dist":
-            prefixes = ("apps/tv/", "packages/", "pnpm-lock.yaml", "Dockerfile")
+        if destination == TV_DIST:
+            prefixes = TV_INPUTS
+            if tv_changes is not None:
+                mount_changes = tv_changes
         elif destination == "/app/web/.output/public":
             prefixes = ("apps/web/", "packages/", "pnpm-lock.yaml", "Dockerfile")
         elif destination.startswith("/app/server/") and destination.endswith(".ts"):
@@ -254,7 +285,7 @@ def runtime_guard(mounts, changes):
             prefixes = (destination.removeprefix("/app/"),)
         else:
             raise Hold("unmapped_runtime_override")
-        if any(path.startswith(prefixes) for path in changes):
+        if any(path.startswith(prefixes) for path in mount_changes):
             raise Hold("runtime_override_requires_rebase")
 
 
@@ -460,7 +491,8 @@ def deploy(github, settings, root, journal, mode):
     if mode == "auto" and not playback_allows_release(name, mode, sha, retry, journal):
         return "viewing_deferred"
     changes = git_changes(root, settings["repository"], old, sha)
-    runtime_guard(container["Mounts"], changes)
+    tv_changes = verified_tv_changes(root, settings["repository"], sha, container["Mounts"], changes)
+    runtime_guard(container["Mounts"], changes, tv_changes)
     stage = root / sha
     stage.mkdir(mode=0o700, exist_ok=True)
     record = load_package(github, artifact, sha, stage)
