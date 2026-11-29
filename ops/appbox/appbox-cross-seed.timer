@@ -1,0 +1,10 @@
+[Unit]
+Description=Check for new cross-seeds after downloads complete
+
+[Timer]
+OnBootSec=45s
+OnUnitInactiveSec=2min
+Unit=appbox-cross-seed.service
+
+[Install]
+WantedBy=timers.target

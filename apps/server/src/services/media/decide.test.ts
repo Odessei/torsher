@@ -131,6 +131,24 @@ describe('parseProbe', () => {
 })
 
 describe('decidePlayback', () => {
+  it('copies video and converts the selected DTS track when direct DTS fails', () => {
+    const media = {
+      ...mkv,
+      audio: mkv.audio.map(track =>
+        track.index === 2 ? { ...track, codec: 'dts' } : track,
+      ),
+    }
+    const device = { ...webos, audio: [...webos.audio, 'dts'] }
+    expect(decide(media, device, { audioStream: 2 }).mode).toBe('direct')
+    expect(decide(media, webos, { audioStream: 2, canEncode: false })).toEqual({
+      mode: 'hls',
+      reasons: ['AudioCodecNotSupported'],
+      video: 'copy',
+      audio: 'aac',
+      audioSwitch: 'restart',
+    })
+  })
+
   it('chrome: MKV с AC3 — перепаковка, звук в AAC', () => {
     expect(decide(mkv, chrome)).toEqual({
       mode: 'hls',
