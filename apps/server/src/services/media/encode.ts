@@ -241,6 +241,13 @@ export function encodeFilterGraph(
   }
 
   if (timeline) {
+    // A separate first-frame sink can starve the video output. Report the
+    // decoded timestamp inline before fps repeats frames or trim drops preroll.
+    chain.unshift(
+      'settb=AVTB',
+      'metadata=add:key=torsher_first_video:value=1:enable=\'eq(n,0)\'',
+      'metadata=print:key=torsher_first_video:file=\'pipe\\:1\':direct=1:enable=\'eq(n,0)\'',
+    )
     // Round source timestamps up so a held frame is never replaced early.
     chain.push(`fps=${plan.frameRate}:round=up`)
     if (timeline.trim !== undefined)
@@ -284,22 +291,17 @@ export function encodeFilterGraph(
     else tail.push('format=yuv420p')
   }
 
-  const source = `[0:${videoStream}]`
-  // Report a decoded timestamp before fps can fill a gap or trim drops preroll.
-  const prefix = timeline
-    ? `${source}split[video][first];[first]select='eq(n,0)',settb=AVTB,metadata=add:key=torsher_first_video:value=1,metadata=print:key=torsher_first_video:file='pipe\\:1':direct=1,nullsink;`
-    : ''
-  const video = timeline ? '[video]' : source
+  const video = `[0:${videoStream}]`
   // Перевод в SDR уже кончается тем же форматом, что нужен кодировщику
   const filters = (list: string[]) =>
     list.filter((filter, i) => filter !== list[i - 1]).join(',')
 
   if (plan.burnSubtitle === null)
-    return `${prefix}${video}${filters([...chain, ...tail])}[v]`
+    return `${video}${filters([...chain, ...tail])}[v]`
 
   // Субтитры растягиваются на кадр выхода: холст PGS и VobSub — кадр исходника
   return [
-    `${prefix}${video}${filters(chain)}[base]`,
+    `${video}${filters(chain)}[base]`,
     `[0:${plan.burnSubtitle}]scale=${width}:${height}[sub]`,
     `[base][sub]${['overlay=eof_action=pass:repeatlast=0', ...tail].join(',')}[v]`,
   ].join(';')

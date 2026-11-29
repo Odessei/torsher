@@ -47,6 +47,14 @@ export function listProfiles() {
     .all()
 }
 
+export function listInvitableProfiles() {
+  return listProfiles().slice(1)
+}
+
+export function canInviteProfile(id: string) {
+  return listInvitableProfiles().some(profile => profile.id === id)
+}
+
 export function getProfile(id: string) {
   return getDb().select().from(profiles).where(eq(profiles.id, id)).get()
 }

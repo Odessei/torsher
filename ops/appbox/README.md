@@ -58,13 +58,37 @@ still change the byte-level output of an independent rebuild.
 
 ## Pilot and rollout
 
-Run the Appbox security workflow manually with `package_source` set to a
-reviewed full commit from main. The package contains OCI and Docker exports
-from one build. Check the artifact and archive SHA-256 values. Use
-`rollout.py verify-package` to verify the selected OCI manifest, all layers
-and the shared image config before loading the image. The image ID reported
-by a runner with the containerd store can be the manifest digest. Check the
-expected config and revision against the loaded image on the target.
+The Appbox security workflow packages and scans a single linux/amd64 image
+on main pushes. Manual builds remain available through `package_source`.
+The package contains OCI and Docker exports from one build, a scan of the
+loaded image and checksums. The release tool verifies the artifact, manifest,
+layers, image config, scan identity and exact revision before use.
+
+Install the release tool alongside the existing Appbox tools and install the
+user units in this directory. Enable `appbox-release-auto.timer`,
+`appbox-release-prepare.timer` and `appbox-release.timer`.
+The auto timer checks GitHub each minute and releases an eligible build when
+viewing is idle. Active or unknown playback schedules the same revision for
+another check in one hour. The retry time persists across service restarts.
+The nightly timers prepare at 03:45 and apply at 04:00 Kyiv time. The 04:00
+run applies an eligible image even if there is active playback or an hourly
+retry is pending. Nightly, manual and routine releases share a deployment lock.
+
+For an immediate manual rollout run
+`systemctl --user start appbox-release@manual.service` on Appbox. This asks
+for the latest verified main release and can interrupt an active stream.
+The service journal records the result of a manual run.
+Every rollout mode backs up the data and uses the same verification and
+rollback. A failed post-check restores the previous Compose configuration and
+holds the failed revision for review.
+
+Keep the private `release.json` settings file with mode 0600 on the host.
+It supplies `repository`, `state`, `journal`, `lock`, `token_file` and the
+bare `owner` and `guest` probe hosts. The GitHub token requires read access
+to Actions artifacts only if public metadata is otherwise available. The
+Appbox obtains artifacts over outbound HTTPS. The workflow receives no
+Appbox credentials. Use the `prepare` mode for a rehearsal and check the
+existing private journal for the selected revision and outcome.
 
 For the owner-only proxy, prepare the new file-provider configuration from
 the live routing settings with `proxy_config.py`. Preserve the allowlist,
@@ -101,16 +125,22 @@ not use production labels, tracker accounts or private hostnames.
 
 `gate.py` is report-only. It reads the Torsher open-stream counter, connected
 device activity and recent playback events. A live Range request counts even
-when the viewer made no recent API request. Use `--stdin` for a short-lived
-owner session passed securely or `--cookie-file` with a private file outside
-the repository. Unknown activity and active viewing both defer the plan.
+when the viewer made no recent API request. By default the probe runs inside
+the container through the host's existing Docker access. It reads the owner
+record without writing to the database, authenticates the two loopback reads
+with the application's signer, and returns only activity counts. The probe
+uses the token only for those loopback reads and never prints or stores it.
+`--stdin` and `--cookie-file` can still provide an explicit owner session.
+Unknown activity and active viewing defer routine automatic deployment for
+one hour. The nightly and manual modes record the same activity observation
+before switching.
 
-Before enabling release automation, approve the exact update policy and match
-the reviewed commit, tested registry digest and intended dependencies in the
-private GitOps manifest. Eligible automatic releases are limited to approved
-patch classes that preserve schema, data formats and access rules. Group any
-required dependency changes in one candidate. Major versions, migrations,
-format changes, access changes and provider-owned services require review.
+The nightly tool selects the exact main revision from a merged pull request
+with passing Dependency Review and CodeQL checks. It also requires green CI,
+Secret Scan and Appbox security runs on that main revision. Changes to the
+database, managed service image pins or sources hidden by a live mount require
+a coordinated rollout plan. The tool preserves the running Compose mounts
+and recreates Torsher only.
 
 Before any application rollout, use isolated copies or synthetic data to test
 actual Torsher login, removed-access denial, active guest routes if enabled,
@@ -176,3 +206,29 @@ from CI on the base branch. The importer marks Appbox `confirmed` only
 after successful CI for that merged revision and a matching running image.
 Supply a digest for a rebuild or fork and use a version only for a distinct
 vendor release. Keep the plan and the journal outside the public repository.
+
+## Cross-seeding
+
+The Appbox cross-seed timer searches enabled Prowlarr and configured Jackett
+indexers for each completed Torsher download. New torrents and tracker sources
+enter the next scan. Misses are revisited daily. Transient failures retry after
+15 minutes. Results are recorded in the private state directory.
+
+Install the three `cross_seed*.py` modules under
+`~/.local/state/torsher-cross-seed/tools` and the service and timer under the
+user systemd configuration. The host needs `qbittorrent-nox`, `bwrap` and
+access to the Torsher Compose deployment. Keep `policy.json` in the state
+directory with mode `0600`. Its optional `trackers` object maps
+`manager:definition` or `manager:display name` to an `instance` name and
+allowed announce `domains`. Use the same instance name for two definitions
+of the same site. Set `work_per_scan` to control the batch size. Run
+`cross_seed.py --inventory` to check discovery before activating the timer.
+
+The scanner uses complete, piece-verified BitTorrent v1 data. It starts a
+loopback-only client per destination and provides read-only access to existing
+files. Each client receives only the announce URLs assigned to that tracker.
+Existing Torsher jobs are preserved. Check the tracker response and uploaded
+bytes in the seed client to distinguish a registered seed from a transfer.
+
+To stop the scanner, disable `appbox-cross-seed.timer` and stop the service.
+The `torsher-cross-seed@` instances can also be stopped independently.

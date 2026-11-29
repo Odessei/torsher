@@ -611,7 +611,11 @@
       },
       "unreadable": {
         "title": "The player couldn't open this file",
-        "text": "The file may have arrived damaged, or it's written in a way this player can't read. Try again or pick another source."
+        "text": "The player couldn't read the media format. Try another source."
+      },
+      "audio": {
+        "title": "Couldn't start the audio",
+        "text": "The device couldn't play the selected audio track. Check the audio output settings or choose a source with a different audio format."
       },
       "corrupt": {
         "title": "The source sent damaged data",
@@ -2446,6 +2450,7 @@
         "queued": "Queued",
         "downloading": "Downloading",
         "stalled": "Waiting for peers",
+        "trackerError": "Tracker error",
         "paused": "Paused",
         "pausedStorage": "Low disk space",
         "seeding": "Seeding",
@@ -2461,7 +2466,8 @@
       },
       "problems": {
         "pausedStorage": "Free space is below the reserve and there is nothing to free: everything in the cache is being watched or kept. Delete what you don't need or lower the reserve in Storage — the download resumes by itself.",
-        "stalled": "Nobody is seeding this torrent right now. Torsher continues as soon as it finds peers.",
+        "stalled": "Torsher hasn't found peers yet. The download continues as soon as it connects to one.",
+        "trackerError": "Torsher could not get the peer list from the tracker. It will retry automatically.",
         "failed": "Peers didn't send the file list. Check the magnet link and try again, or add the .torrent file."
       },
       "zones": {

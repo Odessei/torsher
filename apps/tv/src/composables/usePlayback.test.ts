@@ -46,7 +46,16 @@ vi.mock('../diagnostics/index.ts', async original => ({
 vi.mock('../i18n.ts', () => ({
   i18n: { global: { locale: { value: 'en_US' } } },
 }))
-vi.mock('../platform/android.ts', () => ({ nativeDeviceProfile: () => ({}) }))
+vi.mock('../platform/android.ts', () => ({
+  nativeDeviceProfile: () => ({
+    containers: ['mkv'],
+    video: ['hevc'],
+    audio: ['aac', 'ac3', 'dts'],
+    audioTracks: true,
+    embeddedSubtitles: true,
+    hls: true,
+  }),
+}))
 vi.mock('../platform/webos.ts', () => ({ isWebos: () => false }))
 
 function deferred<T>() {
@@ -66,6 +75,39 @@ beforeEach(() => {
   setTitleViewer(undefined)
   setTitleViewer('A')
   mocks.remove.mockResolvedValue(undefined)
+})
+
+it('retries native audio initialization with the same track and position', async () => {
+  mocks.post
+    .mockResolvedValueOnce(ready('direct-session'))
+    .mockResolvedValueOnce({ ...ready('hls-session'), mode: 'hls' })
+    .mockResolvedValueOnce(ready('next-session'))
+  const scope = effectScope()
+  const player = scope.run(() => usePlayback({ mediaFileId: 'local-file' }))!
+
+  expect(await player.start()).toBe('ready')
+  expect(player.excludeFailedAudioCodec('aac')).toBe(false)
+  expect(player.excludeFailedAudioCodec(undefined)).toBe(false)
+  expect(player.excludeFailedAudioCodec('dts')).toBe(true)
+  expect(player.excludeFailedAudioCodec('dts')).toBe(false)
+
+  expect(await player.start({ audioStream: 2, startPosition: 437 })).toBe(
+    'ready',
+  )
+  expect(mocks.post.mock.calls[1]?.[0]).toMatchObject({
+    mediaFileId: 'local-file',
+    audioStream: 2,
+    startPosition: 437,
+    device: { audio: ['aac', 'ac3'], video: ['hevc'] },
+  })
+  expect(player.excludeFailedAudioCodec('ac3')).toBe(false)
+
+  const next = scope.run(() => usePlayback({ mediaFileId: 'next-file' }))!
+  expect(await next.start()).toBe('ready')
+  expect(mocks.post.mock.calls[2]?.[0]).toMatchObject({
+    device: { audio: ['aac', 'ac3', 'dts'] },
+  })
+  scope.stop()
 })
 
 it('notifies only successful saves, including library files without a client title ID', async () => {

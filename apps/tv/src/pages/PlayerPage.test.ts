@@ -64,6 +64,7 @@ vi.mock('../session.ts', () => ({
   updatePlayerSettings: vi.fn(),
 }))
 vi.mock('../serverSources.ts', () => ({ lacksSources: () => true }))
+vi.mock('../platform/index.ts', () => ({ platform: 'tv' }))
 vi.mock('../platform/android.ts', () => ({
   get hasNativePlayer() {
     return mocks.native

@@ -1,9 +1,10 @@
 import type { TorrentStats } from '@torsher/api-client'
-import { messages, pluralRules } from '@torsher/i18n'
+import { pluralRules } from '@torsher/i18n'
 import { createSSRApp, h } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 import { createI18n } from 'vue-i18n'
 import { expect, it, vi } from 'vitest'
+import { tvMessages } from '../../i18nMessages.ts'
 import PlayerOsd from './PlayerOsd.vue'
 
 vi.mock('../../focus/index.ts', () => ({
@@ -37,6 +38,9 @@ async function render(
         subtitle: '',
         position: 100,
         duration: 1000,
+        rotation: 0,
+        canFullscreen: false,
+        fullscreen: false,
         speed: 1,
         bufferEnd: 124,
         scrubTarget: null,
@@ -55,10 +59,16 @@ async function render(
         ...changes,
       }),
   })
-  app.use(createI18n({ legacy: false, locale, messages, pluralRules }))
+  app.use(createI18n({ legacy: false, locale, messages: tvMessages, pluralRules }))
   app.directive('focusable', { getSSRProps: () => ({}) })
   return renderToString(app)
 }
+
+it('shows the correct full-screen action only when the browser supports it', async () => {
+  expect(await render()).not.toContain('aria-label="Full screen"')
+  expect(await render({ canFullscreen: true })).toContain('aria-label="Full screen"')
+  expect(await render({ canFullscreen: true, fullscreen: true })).toContain('aria-label="Exit full screen"')
+})
 
 it('shows Mbps, buffer and the labeled count of connected peers', async () => {
   const html = await render()
