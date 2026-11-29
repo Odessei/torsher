@@ -353,6 +353,7 @@ async function downloadTitleImpl(
         'search',
         () => true,
         torrent => titleAllowed(profileId, torrent.titleId),
+        request.candidateId ? { refreshForTitle: titleId } : undefined,
       )
     }
     catch (err) {

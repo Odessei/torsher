@@ -113,7 +113,7 @@ func TestPrivateConditionalForget(t *testing.T) {
 	}
 }
 
-func TestRetireRejectedSourceRequiresConfirmedRejection(t *testing.T) {
+func TestRetireRejectedSourceRequiresCompletedFailedStart(t *testing.T) {
 	testCases := []struct {
 		name  string
 		saved string
@@ -122,7 +122,10 @@ func TestRetireRejectedSourceRequiresConfirmedRejection(t *testing.T) {
 	}{
 		{"tracker explicitly rejected", announceAttempted, privateAnnounceState{attempted: true, code: trackerRejected}, http.StatusOK},
 		{"HTTP denied", announceAttempted, privateAnnounceState{attempted: true, code: trackerHTTPDenied}, http.StatusOK},
-		{"upstream error", announceAttempted, privateAnnounceState{attempted: true, code: trackerHTTPStatus}, http.StatusConflict},
+		{"HTTP error response", announceAttempted, privateAnnounceState{attempted: true, code: trackerHTTPStatus}, http.StatusOK},
+		{"network failure", announceAttempted, privateAnnounceState{attempted: true, code: trackerNetworkError}, http.StatusConflict},
+		{"timeout", announceAttempted, privateAnnounceState{attempted: true, code: trackerTimeout}, http.StatusConflict},
+		{"already started in engine", announceAttempted, privateAnnounceState{attempted: true, started: true, code: trackerHTTPStatus}, http.StatusConflict},
 		{"already accepted", announceAccepted, privateAnnounceState{attempted: true, code: trackerRejected}, http.StatusConflict},
 		{"request pending", announceAttempted, privateAnnounceState{attempted: true, code: trackerHTTPDenied, pending: make(chan privateAnnounceResult)}, http.StatusConflict},
 	}

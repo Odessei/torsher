@@ -1059,7 +1059,7 @@ func (a *api) canRetireRejectedSource(hash metainfo.Hash) bool {
 	}
 	stats := t.Stats()
 	return stats.ActivePeers == 0 && stats.BytesReadUsefulData.Int64() == 0 &&
-		a.uploadedOf(t, saved) == 0 && a.trackers.rejectedStart(t)
+		a.uploadedOf(t, saved) == 0 && a.trackers.failedStartForReplacement(t)
 }
 
 func (a *api) forgetTorrent(w http.ResponseWriter, r *http.Request, rejectedOnly bool) {
