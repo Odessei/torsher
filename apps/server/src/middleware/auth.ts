@@ -18,7 +18,11 @@ import {
   markStreaming,
   touchDevice,
 } from '../services/devices/index.ts'
-import { canInviteProfile, defaultProfile, getProfile } from '../services/profiles/index.ts'
+import {
+  canInviteProfile,
+  defaultProfile,
+  getProfile,
+} from '../services/profiles/index.ts'
 import { needsSetup } from '../services/users/index.ts'
 import { verifySession } from '../services/users/session.ts'
 import { isGuestRequest } from './guest.ts'
@@ -67,9 +71,10 @@ const SAME_ORIGIN_FETCHES = new Set(['same-origin', 'none'])
  * заголовок не даёт.
  */
 function isCrossSite(request: FastifyRequest) {
-  if (SAFE_METHODS.has(request.method))
-    return false
+  return !SAFE_METHODS.has(request.method) && isCrossSiteOrigin(request)
+}
 
+function isCrossSiteOrigin(request: FastifyRequest) {
   const site = request.headers['sec-fetch-site']
 
   if (!site || SAME_ORIGIN_FETCHES.has(site))
@@ -94,6 +99,15 @@ export async function requireSameOrigin(
   reply: FastifyReply,
 ) {
   if (isCrossSite(request))
+    return crossSiteRejected(reply)
+}
+
+/** Same origin requirement for reads of short-lived private data. */
+export async function requireSameOriginRead(
+  request: FastifyRequest,
+  reply: FastifyReply,
+) {
+  if (isCrossSiteOrigin(request))
     return crossSiteRejected(reply)
 }
 
@@ -174,8 +188,12 @@ export function viewerStillOnProfile(
     const device = getDevice(request.deviceId)
     if (device?.purpose !== 'viewer')
       return false
-    if (device.guestProfileId)
-      return device.guestProfileId === expectedProfileId && canInviteProfile(expectedProfileId)
+    if (device.guestProfileId) {
+      return (
+        device.guestProfileId === expectedProfileId
+        && canInviteProfile(expectedProfileId)
+      )
+    }
     const selected = device.profileId && getProfile(device.profileId)
     if (selected)
       return selected.id === expectedProfileId
@@ -261,7 +279,11 @@ export async function requireViewer(
       return unauthorized(reply)
     }
 
-    if (device && !!device.guestProfileId === isGuestRequest(request) && asDevice(request, device)) {
+    if (
+      device
+      && !!device.guestProfileId === isGuestRequest(request)
+      && asDevice(request, device)
+    ) {
       const stale
         = !device.lastSeenAt
           || Date.now() - device.lastSeenAt.getTime() > DEVICE_COOKIE_RENEW_MS
@@ -359,7 +381,12 @@ export async function requireStream(
     if (subject.startsWith(DEVICE_SUBJECT_PREFIX)) {
       const device = getDevice(subject.slice(DEVICE_SUBJECT_PREFIX.length))
 
-      if (!device || device.purpose !== 'viewer' || !!device.guestProfileId !== isGuestRequest(request) || !asDevice(request, device)) {
+      if (
+        !device
+        || device.purpose !== 'viewer'
+        || !!device.guestProfileId !== isGuestRequest(request)
+        || !asDevice(request, device)
+      ) {
         logDeviceTokenRejected(
           request,
           'device_stream',

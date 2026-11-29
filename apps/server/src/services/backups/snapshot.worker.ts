@@ -97,6 +97,12 @@ function snapshot(job: SnapshotJob): WorkerResult {
       if (!job.includeHttpAddons && hasTable(db, 'http_addons'))
         db.exec('DELETE FROM http_addons')
 
+      if (hasTable(db, 'library_notify_jobs'))
+        db.exec('DELETE FROM library_notify_jobs')
+
+      if (!job.includeHttpAddons && hasTable(db, 'library_notify_connections'))
+        db.exec('DELETE FROM library_notify_connections')
+
       if (!job.includeHttpAddons && hasTable(db, 'usenet_clients')) {
         db.exec(`
           DELETE FROM usenet_jobs;
@@ -108,6 +114,13 @@ function snapshot(job: SnapshotJob): WorkerResult {
           WHERE manager_id IN (SELECT id FROM indexer_managers WHERE import_newznab = 1);
           DELETE FROM indexer_managers WHERE import_newznab = 1;
         `)
+      }
+
+      // Watch-sync grants can be used with the installation key carried in
+      // either kind of snapshot. Preserve the diary and receipts, discard grants.
+      for (const table of ['simkl_outbox', 'simkl_connections']) {
+        if (hasTable(db, table))
+          db.exec(`DELETE FROM ${table}`)
       }
 
       if (hasTable(db, 'meta_cache'))
