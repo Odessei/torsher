@@ -15,6 +15,7 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import {
   buildPlaylist,
+  encodeSegmentStarts,
   hasDenseCues,
   HlsTranscode,
   secondsAhead,
@@ -282,6 +283,52 @@ describe.runIf(hasFfmpeg())('hlsTranscode на ffmpeg', () => {
     await Promise.all(transcodes.map(job => job.stop()))
     rmSync(dir, { recursive: true, force: true })
   })
+
+  it('publishes video and audio at startup and after seeking with first-frame verification', async () => {
+    const media = probeFile(file)
+    const encode = planEncode(
+      media.video!,
+      {
+        encoder: 'software',
+        device: null,
+        lowPower: false,
+        decode: [],
+        maxHeight: 720,
+        toneMapping: null,
+        toneMappingMaxHeight: 720,
+      },
+      null,
+      null,
+    )
+    const duration = media.duration!
+    const videoStart = 0
+    const starts = encodeSegmentStarts(duration, videoStart, encode.frameRate)
+    const transcode = new HlsTranscode(
+      join(dir, `out-${transcodes.length}`),
+      {
+        url: () => file,
+        videoStream: 0,
+        audioStream: 1,
+        audio: 'aac',
+        subtitleStreams: [2],
+        starts,
+        duration,
+        encode,
+        encodeTimeline: { videoStart, sourceOrigin: 0, mov: false },
+      },
+      { debug: () => {}, warn: () => {} },
+    )
+    transcodes.push(transcode)
+
+    for (const index of [0, 5]) {
+      const output = await segmentPath(transcode, index)
+      expect(packetTimes(output, 'v')[0]! - TS_OFFSET_SECONDS).toBeCloseTo(
+        starts[index]!,
+        2,
+      )
+      expect(packetTimes(output, 'a')).not.toHaveLength(0)
+    }
+  }, 25_000)
 
   async function job(url = file) {
     const media = probeFile(file)
