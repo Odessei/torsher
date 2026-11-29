@@ -100,7 +100,7 @@ def deploy_tv(settings, sha):
         if not mount or mount["RW"] or mount["Type"] != "bind":
             raise Hold("expected_managed_tv_mount")
         destination = Path(mount["Source"]).resolve()
-        if (root / "guest-ingress").resolve() not in destination.parents or not (destination / "index.html").is_file():
+        if (root.parent / "guest-ingress").resolve() not in destination.parents or not (destination / "index.html").is_file():
             raise Hold("expected_managed_tv_mount")
         stage = root / sha
         stage.mkdir(mode=0o700, exist_ok=True)

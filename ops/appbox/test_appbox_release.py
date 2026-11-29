@@ -1,6 +1,6 @@
 from contextlib import ExitStack
-import json
 import hashlib
+import json
 import sys
 import tempfile
 import unittest
