@@ -83,6 +83,7 @@ import {
 import { usePlayback } from '../composables/usePlayback.ts'
 import { usePlayerTracks } from '../composables/usePlayerTracks.ts'
 import { usePlayerOsd } from '../composables/usePlayerOsd.ts'
+import { usePlayerDisplay } from '../composables/usePlayerDisplay.ts'
 import { usePlaybackSpeed } from '../composables/usePlaybackSpeed.ts'
 import { usePlayerArt } from '../composables/usePlayerArt.ts'
 import { useFocus } from '../focus/index.ts'
@@ -127,6 +128,7 @@ import {
 import { goBack } from '../lib/navigation.ts'
 import { titleRefOf } from '../lib/sources.ts'
 import { hasNativePlayer } from '../platform/android.ts'
+import { platform } from '../platform/index.ts'
 import { attachNativeVideo } from '../platform/nativeVideo.ts'
 import { heardStudio, unconfirmedStudio } from '../lib/tracks.ts'
 import { lacksSources } from '../serverSources.ts'
@@ -237,6 +239,22 @@ const stageTitle = computed(
 )
 
 const video = ref<HTMLVideoElement>()
+const webPlayer = platform === 'web' && !hasNativePlayer
+const {
+  phone: phonePlayer,
+  orientation,
+  rotation,
+  fullscreen,
+  supported: fullscreenSupported,
+  toggleOrientation,
+  toggleFullscreen,
+} = usePlayerDisplay(video, webPlayer)
+const displayNotice = ref('')
+
+async function switchFullscreen() {
+  displayNotice.value = (await toggleFullscreen()) ? '' : t('playerDisplay.fullscreenUnavailable')
+}
+
 // Ошибка сети — повтор; разбор сегментов не удался — ошибка медиа
 const hls = useHls((kind, detail) => {
   diagnosticError(
@@ -2789,6 +2807,12 @@ onBeforeUnmount(() => {
 <template>
   <main
     class="player"
+    :class="{
+      'player--phone': phonePlayer,
+      'player--portrait': phonePlayer && orientation === 'portrait',
+      'player--rotated': rotation !== 0,
+    }"
+    :style="rotation ? { '--player-rotation': `${rotation}deg` } : undefined"
     @mousemove="onPointer"
     @click.capture="resetBack"
     @click="onPointer"
@@ -2797,6 +2821,7 @@ onBeforeUnmount(() => {
       ref="video"
       class="player__video"
       preload="auto"
+      :playsinline="webPlayer"
       @loadedmetadata="onLoadedMetadata"
       @play="onPlay"
       @playing="onPlaying"
@@ -2891,6 +2916,9 @@ onBeforeUnmount(() => {
         :subtitle="artSubtitle || playback.fileName"
         :position="position"
         :duration="knownDuration"
+        :rotation="rotation"
+        :can-fullscreen="fullscreenSupported && !phonePlayer"
+        :fullscreen="fullscreen"
         :speed="speed"
         :buffer-end="
           Number.isFinite(bufferSeconds) ? position + bufferSeconds : position
@@ -2916,6 +2944,7 @@ onBeforeUnmount(() => {
         :skip-label="skipLabel"
         @skip="skipCurrent"
         @toggle="toggle"
+        @toggle-fullscreen="switchFullscreen"
         @seek="seekTo($event * knownDuration, 'pointer')"
         @tracks="openPanel"
         @panel="openPanel"
@@ -3041,16 +3070,37 @@ onBeforeUnmount(() => {
         <span class="player__back-label">{{ t("common.back") }}</span>
       </button>
     </FocusSection>
+
+    <div v-if="phonePlayer && !panel && !qualityChoice && backVisible" class="player__display">
+      <button
+        class="player__display-button"
+        type="button"
+        :aria-label="t(orientation === 'landscape' ? 'playerDisplay.rotatePortrait' : 'playerDisplay.rotateLandscape')"
+        @click="toggleOrientation"
+      >
+        <AppIcon name="rotate" />
+      </button>
+      <button
+        v-if="fullscreenSupported"
+        class="player__display-button"
+        type="button"
+        :aria-label="t(fullscreen ? 'playerDisplay.exitFullscreen' : 'playerDisplay.fullscreen')"
+        @click="switchFullscreen"
+      >
+        <AppIcon :name="fullscreen ? 'exitFullscreen' : 'fullscreen'" />
+      </button>
+    </div>
+    <OptionsPanel
+      v-if="qualityChoice"
+      :title="t('player.quality.title')"
+      :subtitle="t('player.quality.text')"
+      :options="qualityOptions"
+      @select="chooseQuality"
+      @close="exit"
+    />
+    <AppToast :message="voiceNotice" @hide="voiceNotice = ''" />
+    <AppToast :message="displayNotice" @hide="displayNotice = ''" />
   </main>
-  <OptionsPanel
-    v-if="qualityChoice"
-    :title="t('player.quality.title')"
-    :subtitle="t('player.quality.text')"
-    :options="qualityOptions"
-    @select="chooseQuality"
-    @close="exit"
-  />
-  <AppToast :message="voiceNotice" @hide="voiceNotice = ''" />
 </template>
 
 <style scoped>
@@ -3062,6 +3112,55 @@ onBeforeUnmount(() => {
   left: 0;
   overflow: hidden;
   background: #000000;
+}
+
+.player--phone {
+  --u: 0.58px;
+  --safe-x: max(12px, env(safe-area-inset-left), env(safe-area-inset-right));
+  --safe-y: max(12px, env(safe-area-inset-top), env(safe-area-inset-bottom));
+  --focus-scale: 1;
+  --font-size-xl: 29px;
+  --font-size-l: 22px;
+  --font-size-m: 16px;
+  --font-size-s: 13px;
+  overflow: clip;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.player--rotated {
+  inset: 50% auto auto 50%;
+  width: 100vh;
+  height: 100vw;
+  width: 100dvh;
+  height: 100dvw;
+  transform: translate(-50%, -50%) rotate(var(--player-rotation));
+}
+
+.player__display {
+  position: absolute;
+  z-index: 5;
+  top: var(--safe-y);
+  right: var(--safe-x);
+  display: flex;
+  gap: 6px;
+}
+
+.player__display-button {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: var(--color-glass);
+  color: var(--color-text);
+  font-size: 21px;
+}
+
+.player__display-button:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
 }
 
 .player__video {

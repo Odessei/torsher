@@ -464,38 +464,45 @@ html.phone-layout .panel__body {
   width: min(calc(100% - 48px), 440px);
 }
 
-html.phone-layout .osd__top {
-  left: 64px;
-  right: var(--safe-x);
+main.player--phone .osd__top {
+  left: calc(var(--safe-x) + 84px);
+  right: calc(var(--safe-x) + 100px);
 }
 
-html.phone-layout .osd__heading {
+main.player--portrait .osd__top {
+  top: calc(var(--safe-y) + 54px);
+  right: var(--safe-x);
+  left: var(--safe-x);
+}
+
+main.player--phone .osd__heading {
   padding-left: 0;
 }
 
-html.phone-layout .osd__title {
+main.player--phone .osd__title {
   font-size: var(--font-size-l);
 }
 
-html.phone-layout .osd__clock {
+main.player--phone .osd__clock {
   display: none;
 }
 
-html.phone-layout .osd__pill {
+main.player--phone .osd__pill {
   min-height: 30px;
 }
 
-html.phone-layout .osd__bottom {
+main.player--phone .osd__bottom {
   left: var(--safe-x);
   right: var(--safe-x);
 }
 
-html.phone-layout .osd__button {
+main.player--phone .osd__button {
   min-width: 44px;
   min-height: 44px;
 }
 
-html.phone-layout .player__back {
+main.player--phone .player__back {
+  left: var(--safe-x);
   min-width: 44px;
   min-height: 44px;
 }

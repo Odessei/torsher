@@ -5,6 +5,9 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  Maximize,
+  Minimize,
+  RotateCw,
   Shuffle,
 } from '@lucide/vue'
 import { computed } from 'vue'
@@ -48,6 +51,9 @@ export type IconName
     | 'bell'
     | 'shuffle'
     | 'calendar'
+    | 'fullscreen'
+    | 'exitFullscreen'
+    | 'rotate'
 
 const props = defineProps<{ name: IconName }>()
 
@@ -65,6 +71,9 @@ const LUCIDE = {
   chevronLeft: ChevronLeft,
   chevronRight: ChevronRight,
   chevronUp: ChevronUp,
+  fullscreen: Maximize,
+  exitFullscreen: Minimize,
+  rotate: RotateCw,
   shuffle: Shuffle,
 }
 
