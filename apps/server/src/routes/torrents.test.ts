@@ -1,10 +1,6 @@
 import type { AddressInfo } from 'node:net'
 import type { Torrent } from '../db/schema.ts'
 import { Buffer } from 'node:buffer'
-import { randomUUID } from 'node:crypto'
-import { unlink, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { get } from 'node:http'
 import {
   afterEach,
@@ -930,33 +926,6 @@ describe('воспроизведение и позиция', () => {
     }
     finally {
       vi.unstubAllEnvs()
-    }
-  })
-
-  it('uses account quota even when the volume has plenty of free space', async () => {
-    const file = join(tmpdir(), `torsher-quota-${randomUUID()}.json`)
-    await writeFile(
-      file,
-      JSON.stringify({
-        limitBytes: 128 * GIB,
-        usedBytes: 124 * GIB,
-        sampledAt: Math.floor(Date.now() / 1000),
-      }),
-    )
-    vi.stubEnv('TORSHER_ACCOUNT_QUOTA_FILE', file)
-    try {
-      const torrent = insertTorrent({
-        files: [{ path: 'Movie.mkv', size: 10 * GIB, padding: false }],
-      })
-      engine({ 'POST /torrents': () => json(movieDetails) })
-      await expect(
-        completeTorrentOnPlayback(torrent.id, 0),
-      ).rejects.toMatchObject({ name: 'InsufficientStorageError' })
-      expect(engineCalls()).not.toContain('POST /torrents')
-    }
-    finally {
-      vi.unstubAllEnvs()
-      await unlink(file)
     }
   })
 

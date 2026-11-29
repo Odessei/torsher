@@ -1,0 +1,11 @@
+[Unit]
+Description=Check for a verified Torsher release after CI
+
+[Timer]
+OnActiveSec=1min
+OnUnitInactiveSec=1min
+AccuracySec=1s
+Unit=appbox-release@auto.service
+
+[Install]
+WantedBy=timers.target

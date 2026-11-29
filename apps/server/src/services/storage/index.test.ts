@@ -1,6 +1,6 @@
 import type { Torrent } from '../../db/schema.ts'
 import { Buffer } from 'node:buffer'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import pino from 'pino'
 import {
   afterEach,
@@ -34,18 +34,18 @@ import {
 } from './index.ts'
 
 const OTHER_HASH = 'fedcba9876543210fedcba9876543210fedcba98'
-const ROOT = '/srv/torsher-volumes'
+const ROOT = resolve('/srv/torsher-volumes')
 const disks = vi.hoisted(() => ({
-  a: { total: 0, free: 0 },
+  a: { total: 0, free: 0, quotaSampledAt: undefined as number | undefined },
   b: { total: 0, free: 0 },
 }))
 
 vi.mock('./disk.ts', () => ({
   diskUsage: async (path: string) => {
-    if (path.startsWith('/srv/torsher-volumes/c'))
+    if (path.startsWith(join(ROOT, 'c')))
       throw Object.assign(new Error('stale'), { code: 'ESTALE' })
 
-    return path.startsWith('/srv/torsher-volumes/b')
+    return path.startsWith(join(ROOT, 'b'))
       ? { ...disks.b }
       : { ...disks.a }
   },
@@ -131,7 +131,7 @@ beforeEach(() => {
       : path.startsWith(join(ROOT, 'c'))
         ? 'c'
         : 'a'
-  disks.a = { total: 100 * GIB, free: 50 * GIB }
+  disks.a = { total: 100 * GIB, free: 50 * GIB, quotaSampledAt: undefined }
   disks.b = { total: 100 * GIB, free: 50 * GIB }
   fetchMock.mockReset()
   vi.stubGlobal('fetch', fetchMock)
@@ -149,6 +149,29 @@ afterEach(() => {
 })
 
 describe('место по томам', () => {
+  it('evicts an eligible cached torrent for quota headroom and waits for a refreshed sample before evicting more', async () => {
+    disks.a.free = 5 * GIB
+    disks.a.quotaSampledAt = 100
+    const older = insertTorrent({ retention: 'cache' })
+    const newer = insertTorrent({
+      infoHash: OTHER_HASH,
+      retention: 'cache',
+      lastAccessAt: new Date('2026-01-02'),
+    })
+    engine([
+      { ...liveState, bytesCompleted: 7 * GIB, complete: true },
+      { ...liveState, infoHash: OTHER_HASH, bytesCompleted: 7 * GIB, complete: true },
+    ])
+
+    expect((await enforceStorage()).evicted).toEqual([older.id])
+    engine([{ ...liveState, infoHash: OTHER_HASH, bytesCompleted: 7 * GIB, complete: true }])
+    expect((await enforceStorage()).evicted).toEqual([])
+    expect(rowOf(newer.id).inEngine).toBe(true)
+
+    disks.a.quotaSampledAt = 101
+    expect((await enforceStorage()).evicted).toEqual([newer.id])
+  })
+
   it.each(['', `/torsher/${INFO_HASH}`])(
     'evicted torrent with persisted path %s is admitted on its original volume',
     async (suffix) => {

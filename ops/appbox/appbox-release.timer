@@ -1,0 +1,11 @@
+[Unit]
+Description=Apply the nightly Torsher release at 04:00 Kyiv time
+
+[Timer]
+OnCalendar=*-*-* 04:00:00 Europe/Kyiv
+AccuracySec=1s
+Persistent=false
+Unit=appbox-release@apply.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,11 @@
+[Unit]
+Description=Torsher Appbox release (%i)
+
+[Service]
+Type=oneshot
+UMask=0077
+Environment=DOCKER_HOST=unix://%h/.docker/run/docker.sock
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 %h/.local/state/appbox-rollout/tools/appbox_release.py --settings %h/.config/appbox-security/release.json %i
+TimeoutStartSec=12min
+NoNewPrivileges=true

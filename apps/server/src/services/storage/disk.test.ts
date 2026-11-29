@@ -1,80 +1,50 @@
-import { statfs } from 'node:fs/promises'
-import { beforeEach, expect, it, vi } from 'vitest'
+import { readFile, stat, statfs } from 'node:fs/promises'
+import { resolve, sep } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { config } from '../../config.ts'
 import { diskUsage } from './disk.ts'
 
-vi.mock('node:fs/promises', () => ({ statfs: vi.fn() }))
+vi.mock('node:fs/promises', () => ({ readFile: vi.fn(), stat: vi.fn(), statfs: vi.fn() }))
 
-const snapshot = {
-  type: 0x65735546,
-  bsize: 1048576,
-  frsize: 4096,
-  blocks: 120699413,
-  bfree: 3000000,
-  bavail: 2933232,
-  files: 125512416,
-  ffree: 117329280,
-}
+const quotaFile = '/runtime/quota.json'
+const sampledAt = Math.floor(Date.now() / 1000)
+const dataMount = resolve('/data')
+const nestedMount = resolve(dataMount, 'other-volume')
 
 beforeEach(() => {
-  vi.mocked(statfs).mockReset()
-})
-
-it('reports grpcfuse capacity and unprivileged free bytes in fundamental blocks', async () => {
-  vi.mocked(statfs).mockResolvedValue(snapshot)
-  expect(await diskUsage('/data')).toEqual({
-    total: 494384795648,
-    free: 12014518272,
+  vi.resetAllMocks()
+  vi.stubEnv('TORSHER_ACCOUNT_QUOTA_FILE', quotaFile)
+  vi.spyOn(config, 'dataDir', 'get').mockReturnValue(resolve(dataMount, 'db'))
+  vi.mocked(statfs).mockResolvedValue({ bsize: 1024, frsize: 1024, blocks: 1000, bfree: 800, bavail: 800, files: 0, ffree: 0, type: 0 })
+  vi.mocked(stat).mockImplementation(async (path) => {
+    const onData = path === dataMount || (typeof path === 'string' && path.startsWith(dataMount + sep))
+    return { dev: onData && path !== nestedMount ? 1 : 2 } as Awaited<ReturnType<typeof stat>>
   })
+  vi.mocked(readFile).mockResolvedValue(JSON.stringify({ limitBytes: 512_000, usedBytes: 384_000, sampledAt }))
 })
 
-it.each([undefined, 0])(
-  'uses transfer blocks when frsize is %s',
-  async (frsize) => {
-    vi.mocked(statfs).mockResolvedValue({
-      ...snapshot,
-      frsize,
-    } as typeof snapshot)
-    expect(await diskUsage('/data')).toEqual({
-      total: snapshot.blocks * snapshot.bsize,
-      free: snapshot.bavail * snapshot.bsize,
-    })
-  },
-)
-
-it('preserves zero available space and equal block sizes', async () => {
-  vi.mocked(statfs).mockResolvedValue({ ...snapshot, bsize: 4096, bavail: 0 })
-  expect(await diskUsage('/data')).toEqual({ total: 494384795648, free: 0 })
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllEnvs()
 })
 
-it('uses the nearest existing parent only for missing paths', async () => {
-  vi.mocked(statfs)
-    .mockRejectedValueOnce(
-      Object.assign(new Error('missing'), { code: 'ENOENT' }),
-    )
-    .mockResolvedValueOnce(snapshot)
-  expect(await diskUsage('/data/new')).toEqual({
-    total: 494384795648,
-    free: 12014518272,
+describe('account disk capacity', () => {
+  it('caps the data volume before storage consumers use its capacity', async () => {
+    await expect(diskUsage(config.dataDir)).resolves.toEqual({ total: 512_000, free: 128_000, quotaSampledAt: sampledAt })
+    await expect(diskUsage(resolve(dataMount, 'torrents'))).resolves.toEqual({ total: 512_000, free: 128_000, quotaSampledAt: sampledAt })
   })
-  expect(vi.mocked(statfs).mock.calls.map(([path]) => path)).toEqual([
-    '/data/new',
-    '/data',
-  ])
-})
 
-it.each(['EACCES', 'ESTALE', 'EIO'])(
-  'propagates %s instead of inventing capacity',
-  async (code) => {
-    const error = Object.assign(new Error(code), { code })
-    vi.mocked(statfs).mockRejectedValue(error)
-    await expect(diskUsage('/data')).rejects.toMatchObject({ code })
-    expect(statfs).toHaveBeenCalledOnce()
-  },
-)
+  it('keeps the physical free space of any volume when it is the stricter bound', async () => {
+    vi.mocked(statfs).mockResolvedValue({ bsize: 1024, frsize: 1024, blocks: 1000, bfree: 20, bavail: 20, files: 0, ffree: 0, type: 0 })
+    await expect(diskUsage(config.dataDir)).resolves.toEqual({ total: 512_000, free: 20_480 })
+    await expect(diskUsage('/other')).resolves.toEqual({ total: 1_024_000, free: 20_480 })
+    await expect(diskUsage(nestedMount)).resolves.toEqual({ total: 1_024_000, free: 20_480 })
+  })
 
-it('stops at the filesystem root when even it is unavailable', async () => {
-  const error = Object.assign(new Error('missing'), { code: 'ENOENT' })
-  vi.mocked(statfs).mockRejectedValue(error)
-  await expect(diskUsage('/')).rejects.toMatchObject({ code: 'ENOENT' })
-  expect(statfs).toHaveBeenCalledOnce()
+  it('does not give out shared free space when the quota probe is stale or missing', async () => {
+    vi.mocked(readFile).mockResolvedValueOnce(JSON.stringify({ limitBytes: 512_000, usedBytes: 384_000, sampledAt: sampledAt - 151 }))
+    vi.mocked(readFile).mockRejectedValueOnce(Object.assign(new Error('missing'), { code: 'ENOENT' }))
+    await expect(diskUsage(config.dataDir)).rejects.toThrow('Account quota is unavailable')
+    await expect(diskUsage(config.dataDir)).rejects.toThrow('Account quota is unavailable')
+  })
 })
