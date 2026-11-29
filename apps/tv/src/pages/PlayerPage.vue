@@ -252,7 +252,9 @@ const {
 const displayNotice = ref('')
 
 async function switchFullscreen() {
-  displayNotice.value = (await toggleFullscreen()) ? '' : t('playerDisplay.fullscreenUnavailable')
+  displayNotice.value = (await toggleFullscreen())
+    ? ''
+    : t('playerDisplay.fullscreenUnavailable')
 }
 
 // Ошибка сети — повтор; разбор сегментов не удался — ошибка медиа
@@ -2416,7 +2418,7 @@ function onError() {
   else void onMediaFailure({ mediaError: error?.code, detail: error?.message })
 }
 
-/** Плеер не разобрал данные: повтор или ошибка — по `mediaFailureAction` */
+/** Retry native audio initialization with compatible audio before diagnosing the file. */
 async function onMediaFailure(failure: PlayerFailure) {
   const attempt = launch
   const seekAttempt = seekGeneration
@@ -2430,6 +2432,16 @@ async function onMediaFailure(failure: PlayerFailure) {
     || player.status.value === 'error'
     || Math.abs((phase.value === 'playing' ? position.value : startAt) - time) > 5
   ) {
+    return
+  }
+
+  if (
+    hasNativePlayer
+    && failure.detail === 'ERROR_CODE_AUDIO_TRACK_INIT_FAILED'
+  ) {
+    if (player.excludeFailedAudioCodec(tracks.audioTrack.value?.codec))
+      await restartWith({ ...tracks.selection(), startPosition: time })
+    else failAt('audio', failure)
     return
   }
 
@@ -3071,11 +3083,20 @@ onBeforeUnmount(() => {
       </button>
     </FocusSection>
 
-    <div v-if="phonePlayer && !panel && !qualityChoice && backVisible" class="player__display">
+    <div
+      v-if="phonePlayer && !panel && !qualityChoice && backVisible"
+      class="player__display"
+    >
       <button
         class="player__display-button"
         type="button"
-        :aria-label="t(orientation === 'landscape' ? 'playerDisplay.rotatePortrait' : 'playerDisplay.rotateLandscape')"
+        :aria-label="
+          t(
+            orientation === 'landscape'
+              ? 'playerDisplay.rotatePortrait'
+              : 'playerDisplay.rotateLandscape',
+          )
+        "
         @click="toggleOrientation"
       >
         <AppIcon name="rotate" />
@@ -3084,7 +3105,13 @@ onBeforeUnmount(() => {
         v-if="fullscreenSupported"
         class="player__display-button"
         type="button"
-        :aria-label="t(fullscreen ? 'playerDisplay.exitFullscreen' : 'playerDisplay.fullscreen')"
+        :aria-label="
+          t(
+            fullscreen
+              ? 'playerDisplay.exitFullscreen'
+              : 'playerDisplay.fullscreen',
+          )
+        "
         @click="switchFullscreen"
       >
         <AppIcon :name="fullscreen ? 'exitFullscreen' : 'fullscreen'" />
