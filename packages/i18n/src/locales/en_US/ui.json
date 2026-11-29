@@ -611,7 +611,11 @@
       },
       "unreadable": {
         "title": "The player couldn't open this file",
-        "text": "The file may have arrived damaged, or it's written in a way this player can't read. Try again or pick another source."
+        "text": "The player couldn't read the media format. Try another source."
+      },
+      "audio": {
+        "title": "Couldn't start the audio",
+        "text": "The device couldn't play the selected audio track. Check the audio output settings or choose a source with a different audio format."
       },
       "corrupt": {
         "title": "The source sent damaged data",

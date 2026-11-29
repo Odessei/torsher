@@ -101,6 +101,7 @@ export type PlayerError
     | 'notReady'
     | 'engine'
     | 'storage'
+    | 'audio'
     | 'unsupported'
     | 'corrupt'
     | 'unknown'
@@ -200,6 +201,7 @@ export function usePlayback(
   const viewer = captureTitleViewer()
   const addon = 'addonLaunchId' in source
   const torrent = 'torrentId' in source ? source : undefined
+  const failedAudioCodecs = new Set<string>()
   const tracksViewing
     = !addon
       && !!title
@@ -522,13 +524,22 @@ export function usePlayback(
           }
         }
       }
+      const device = deviceProfile()
       created = await api.playback.postPlayback(
         {
           ...(previousAddon ? { addonSessionId: previousAddon } : source),
           ...(addon && { addonOperationId: playbackIdentity() }),
           addonSubtitles: true,
           title,
-          device: deviceProfile(),
+          device:
+            device && failedAudioCodecs.size > 0
+              ? {
+                  ...device,
+                  audio: device.audio.filter(
+                    codec => !failedAudioCodecs.has(codec),
+                  ),
+                }
+              : device,
           language: i18n.global.locale.value as CreatePlaybackInput['language'],
           voiceStudio,
           viewing: pendingViewing,
@@ -641,14 +652,15 @@ export function usePlayback(
   // Сессию закрываем после отчёта: закрытую сервер уже не знает
   function report(kind: PlayerError, failure: PlayerFailure) {
     const id = playback.value?.sessionId
+    const reportedKind = kind === 'audio' ? 'unsupported' : kind
 
-    if (!id || closed.has(id) || !isReported(kind))
+    if (!id || closed.has(id) || !isReported(reportedKind))
       return
 
     closed.add(id)
     api.playback
       .postPlaybackError(id, {
-        error: kind,
+        error: reportedKind,
         ...failure,
         detail: addon ? undefined : failure.detail?.slice(0, 300),
       })
@@ -891,6 +903,24 @@ export function usePlayback(
     close()
   })
 
+  function excludeFailedAudioCodec(codec: string | undefined) {
+    if (
+      playback.value?.mode !== 'direct'
+      || !codec
+      || codec === 'aac'
+      || failedAudioCodecs.has(codec)
+    ) {
+      return false
+    }
+
+    const device = deviceProfile()
+    if (!device?.hls || !device.audio.includes(codec))
+      return false
+
+    failedAudioCodecs.add(codec)
+    return true
+  }
+
   return {
     status,
     playback,
@@ -901,6 +931,7 @@ export function usePlayback(
     stats,
     statsFailed,
     start,
+    excludeFailedAudioCodec,
     close,
     fail,
     freshStats,
