@@ -471,7 +471,6 @@ export async function addTorrentFile(
         = existing.retention === 'keep' && existing.selectedFiles?.length
           ? await downloadFilesImpl(refreshed, existing.selectedFiles, {
               origin: 'preserve',
-              checkAccountQuota: true,
             })
           : refreshed
       notifyReady(torrent)
@@ -786,7 +785,6 @@ async function addToEngineImpl(
   spaceKind: 'stream' | 'download' | 'unknown' = 'unknown',
   priorities?: Pick<Torrent, 'firstFiles' | 'lowFiles'>,
   recovery = false,
-  checkAccountQuota = false,
 ) {
   const current = getTorrent(torrent.id)
   if (!current?.torrentFile)
@@ -849,7 +847,6 @@ async function addToEngineImpl(
         downloadDir: dir,
         forceDirectory,
         diskProgress,
-        ...(checkAccountQuota && { checkAccountQuota: true }),
         ...(spaceKind === 'download' && { retention: 'keep' }),
       },
       doAdd,
@@ -891,7 +888,6 @@ async function downloadFilesImpl(
   options: {
     dir?: Torrent['downloadDir']
     origin?: 'follow' | 'manual' | 'preserve'
-    checkAccountQuota?: true
     priorities?: { index: number, priority: 'high' | 'medium' | 'low' }[]
   } = {},
 ) {
@@ -929,8 +925,6 @@ async function downloadFilesImpl(
     pauseReason !== null,
     'download',
     priorities,
-    false,
-    options.checkAccountQuota,
   )
 
   update(torrent.id, {
@@ -988,7 +982,6 @@ export function completeTorrentOnPlayback(
       }
 
       await downloadFilesImpl(torrent, files, {
-        checkAccountQuota: true,
         priorities: [{ index: fileIndex, priority: 'high' }],
       })
     }))
