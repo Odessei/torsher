@@ -11,7 +11,7 @@ from unittest.mock import Mock, patch
 if sys.platform == "win32":
     sys.modules.setdefault("fcntl", SimpleNamespace(LOCK_EX=1, LOCK_NB=2, flock=Mock()))
 
-from appbox_release import GitHub, Hold, complete_transaction, deploy, main, runtime_guard, verified_tv_changes
+from appbox_release import GitHub, Hold, complete_transaction, deploy, git_changes, main, runtime_guard, verified_tv_changes
 from publish_tv_bundle import bundle_files, publish
 
 
@@ -69,6 +69,14 @@ class ReleaseEvidenceTests(unittest.TestCase):
 
 
 class RuntimeGuardTests(unittest.TestCase):
+    def test_git_changes_excludes_the_nul_terminator(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "source.git").mkdir()
+            responses = [b"", SHA.encode(), b"", b"apps/tv/src/App.vue\x00"]
+            with patch("appbox_release.run", side_effect=responses):
+                self.assertEqual(git_changes(root, REPO["full_name"], OLD, SHA), {"apps/tv/src/App.vue"})
+
     def test_read_only_runtime_data_does_not_shadow_source(self):
         quota = {"Destination": "/run/runtime-data", "Type": "bind", "RW": False}
         runtime_guard([quota], {"apps/server/src/routes/guest.ts"})

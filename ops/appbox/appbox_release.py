@@ -229,7 +229,7 @@ def git_changes(root, repo, old, new):
         run(*command, "merge-base", "--is-ancestor", old, new)
     except RuntimeError:
         raise Hold("running_release_is_not_an_ancestor") from None
-    return set(run(*command, "diff", "--name-only", "-z", old, new).decode().split("\0"))
+    return set(filter(None, run(*command, "diff", "--name-only", "-z", old, new).decode().split("\0")))
 
 
 def verified_tv_changes(root, repo, sha, mounts, changes):
