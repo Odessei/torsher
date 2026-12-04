@@ -19,6 +19,7 @@ import AppIcon from '../components/AppIcon.vue'
 import ContinueCard from '../components/ContinueCard.vue'
 import LibraryVersionPicker from '../components/LibraryVersionPicker.vue'
 import MinePersonalSections from '../components/mine/MinePersonalSections.vue'
+import MineSharedWatchlist from '../components/mine/MineSharedWatchlist.vue'
 import { api } from '../api.ts'
 import { useContinuePlayback } from '../composables/useContinuePlayback.ts'
 import { mineEditor } from '../lib/mineEditor.ts'
@@ -46,6 +47,7 @@ import {
   useMineSectionCounts,
   useSchedule,
 } from '../composables/useMine.ts'
+import { useSharedWatchlistMenu } from '../composables/useSharedWatchlistMenu.ts'
 import { useStackScroll } from '../composables/useStackScroll.ts'
 import { useFocus } from '../focus/index.ts'
 import { anchorSpan, rowAt } from '../lib/gridWindow.ts'
@@ -66,12 +68,14 @@ import {
 import type { ScheduleTab } from '../lib/follow.ts'
 import { stackOffset } from '../lib/rowStack.ts'
 import { titleActions } from '../titleActions.ts'
+import { guestSession } from '../lib/guestSession.ts'
 
 defineOptions({ name: 'MinePage' })
 
 const RAIL_SECTION = 'rail-mine'
 // «Расписание» — свой раздел витрины после «Продолжить», без карточек «Моё»
 const SCHEDULE = 'schedule'
+const SHARED_WATCHLIST = 'shared-watchlist'
 const COLUMNS = 4
 const SKELETON_COUNT = 8
 // Пролёт пультом по разделам не грузит каждый: ждём, пока фокус остановится
@@ -98,9 +102,19 @@ const focus = useFocus()
 const root = ref<HTMLElement>()
 const sectionsRoot = ref<HTMLElement>()
 const isActive = ref(false)
+const sharedWatchlist = ref<InstanceType<typeof MineSharedWatchlist>>()
+const sharedListCount = ref<number>()
 const { resume, picker: libraryPicker } = useContinuePlayback(root)
 const { selection: librarySelection } = libraryPicker
-const selectedKey = ref('continue')
+const selectedKey = ref(guestSession.value ? 'watchlist' : 'continue')
+const {
+  profiles: sharedProfiles,
+  previewCount: sharedPreviewCount,
+  refresh: refreshSharedMenu,
+} = useSharedWatchlistMenu(
+  isActive,
+  () => selectedKey.value === SHARED_WATCHLIST,
+)
 const continueState = ref<ContinueState>('normal')
 const watchedScope = shallowRef<WatchedScope>()
 const diaryFilter = ref<DiaryFilter>('all')
@@ -131,7 +145,7 @@ const {
   error: scheduleError,
   retry: retrySchedule,
   refresh: refreshSchedule,
-} = useSchedule()
+} = useSchedule(() => !guestSession.value)
 const scheduleTab = ref<ScheduleTab>('upcoming')
 const scheduleEmpty = computed(
   () => !!schedule.value && schedule.value[scheduleTab.value].length === 0,
@@ -152,19 +166,23 @@ const collectionCounts = computed(
     ),
 )
 const sections = computed<MineMenuSection[]>(() => [
-  ...standardSections.map(id => ({
-    id,
-    count:
-      sectionCounts.value?.counts[id]
-      ?? bootstrap.value?.counts[id]
-      ?? undefined,
-  })),
-  ...(bootstrap.value?.collections ?? []).map(item => ({
-    id: 'collection' as const,
-    collectionId: item.id,
-    name: item.name,
-    count: collectionCounts.value.get(item.id) ?? item.count ?? undefined,
-  })),
+  ...standardSections
+    .filter(id => !guestSession.value || id !== 'continue')
+    .map(id => ({
+      id,
+      count:
+        sectionCounts.value?.counts[id]
+        ?? bootstrap.value?.counts[id]
+        ?? undefined,
+    })),
+  ...(!guestSession.value ? (bootstrap.value?.collections ?? []) : []).map(
+    item => ({
+      id: 'collection' as const,
+      collectionId: item.id,
+      name: item.name,
+      count: collectionCounts.value.get(item.id) ?? item.count ?? undefined,
+    }),
+  ),
 ])
 const selected = computed(() =>
   bootstrap.value
@@ -255,19 +273,40 @@ const menuGroups = computed<MenuGroup[]>(() => {
       key: 'watch',
       entries: [
         ...take('continue'),
-        personal('recommendations'),
-        scheduleEntry,
+        ...(!guestSession.value
+          ? [personal('recommendations'), scheduleEntry]
+          : []),
       ],
     },
     {
       key: 'history',
       spacerBefore: true,
-      entries: [personal('overview'), personal('diary'), ...take('watched')],
+      entries: [
+        ...(!guestSession.value
+          ? [personal('overview'), personal('diary')]
+          : []),
+        ...take('watched'),
+      ],
     },
     {
       key: 'lists',
       spacerBefore: true,
-      entries: take('watchlist', 'favorites', 'ratings', 'dropped'),
+      entries: [
+        ...take('watchlist'),
+        ...(sharedProfiles.value.length
+          ? [
+              {
+                key: SHARED_WATCHLIST,
+                label: t('mine.sharedWatchlist.title'),
+                count:
+                  selectedKey.value === SHARED_WATCHLIST
+                    ? sharedListCount.value
+                    : sharedPreviewCount.value,
+              },
+            ]
+          : []),
+        ...take('favorites', 'ratings', 'dropped'),
+      ],
     },
     {
       key: 'collections',
@@ -289,7 +328,7 @@ function select(key: string) {
   if (key !== 'watched')
     watchedScope.value = undefined
   selectedKey.value = key
-  if (isPersonalSection(key) || key === SCHEDULE)
+  if (isPersonalSection(key) || key === SCHEDULE || key === SHARED_WATCHLIST)
     shownKey.value = key
   else view.value = loadMineView(key)
 }
@@ -302,7 +341,7 @@ function selectFromMenu(key: string) {
   menuRevision++
   watchedScope.value = undefined
   select(key)
-  if (key === queuedStart)
+  if (guestSession.value || key === SHARED_WATCHLIST || key === queuedStart)
     return
   queuedStart = key
   const context = mineViewer()
@@ -330,6 +369,17 @@ function selectFromMenu(key: string) {
     }
   })
 }
+
+function enterMenuSection(key: string) {
+  selectFromMenu(key)
+  if (key === SHARED_WATCHLIST)
+    void nextTick(() => sharedWatchlist.value?.focusContent())
+}
+
+watch(sharedProfiles, (profiles) => {
+  if (!profiles.length && selectedKey.value === SHARED_WATCHLIST)
+    select('watchlist')
+})
 
 const openedAt = menuRevision
 watch(
@@ -731,7 +781,16 @@ const isEmpty = computed(
 
 const scheduleShown = computed(() => shownKey.value === SCHEDULE)
 const previewShown = computed(() => isPersonalSection(shownKey.value ?? ''))
+const sharedShown = computed(
+  () =>
+    selectedKey.value === SHARED_WATCHLIST
+    && shownKey.value === SHARED_WATCHLIST
+    && sharedProfiles.value.length > 0,
+)
 const sectionsRight = computed(() => {
+  if (sharedShown.value)
+    return 'mine-shared-watchlist'
+
   if (previewShown.value)
     return 'mine-preview'
 
@@ -810,10 +869,13 @@ const syncChanges = useTitleChanges(
   () => sectionsStatus.value === 'ready' && refreshReady.value,
   async () => {
     void refreshSectionCounts()
+    refreshSharedMenu()
     const outcomes = await Promise.all([
       refreshSections(),
       refreshSchedule(),
-      ...(!previewShown.value && !scheduleShown.value ? [refresh()] : []),
+      ...(!previewShown.value && !scheduleShown.value && !sharedShown.value
+        ? [refresh()]
+        : []),
     ])
     return outcomes.every(outcome => outcome !== false)
   },
@@ -837,6 +899,10 @@ const offKey = focus.onKey((action) => {
   ) {
     const key = current.dataset.section
     if (key) {
+      if (key === SHARED_WATCHLIST) {
+        enterMenuSection(key)
+        return true
+      }
       const changed = key !== selectedKey.value
       selectFromMenu(key)
       if (changed) {
@@ -946,6 +1012,12 @@ onActivated(() => {
   if (targeted)
     return
 
+  if (sharedShown.value) {
+    focusSelectedSection()
+    sharedWatchlist.value?.focusContent()
+    return
+  }
+
   if (
     returning
     && returning.tab === shownKey.value
@@ -1020,12 +1092,21 @@ onBeforeUnmount(() => {
               :data-section="section.key"
               type="button"
               :aria-pressed="section.key === selectedKey"
-              @click="selectFromMenu(section.key)"
+              @click="enterMenuSection(section.key)"
             >
               <span class="mine__section-name">{{ section.label }}</span>
               <span class="mine__section-count">{{ section.count }}</span>
             </button>
           </template>
+          <button
+            v-if="guestSession"
+            v-focusable
+            class="mine__section"
+            type="button"
+            @click="router.push('/guest/requests')"
+          >
+            <span class="mine__section-name">{{ t("guest.myRequests") }}</span>
+          </button>
         </FocusSection>
       </div>
     </div>
@@ -1058,6 +1139,15 @@ onBeforeUnmount(() => {
       :error="scheduleStatus === 'error' ? scheduleError : undefined"
       @retry="retrySchedule"
     />
+    <div v-else-if="sharedShown" class="mine__right">
+      <MineSharedWatchlist
+        ref="sharedWatchlist"
+        :active="isActive"
+        :profiles="sharedProfiles"
+        @count="sharedListCount = $event"
+        @return-sections="focusSelectedSection"
+      />
+    </div>
     <div
       v-else-if="!previewShown"
       class="mine__right"

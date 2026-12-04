@@ -1,4 +1,5 @@
 import type { DiagnosticContext } from '../diagnostics/index.ts'
+import type { SQLiteUpdateSetSource } from 'drizzle-orm/sqlite-core'
 import { recordCheckpoint } from '../diagnostics/index.ts'
 import {
   groupForTorrent,
@@ -27,7 +28,7 @@ import type {
 } from '../engine/index.ts'
 import { Buffer } from 'node:buffer'
 import { lstat } from 'node:fs/promises'
-import { and, desc, eq, inArray } from 'drizzle-orm'
+import { and, desc, eq, inArray, sql } from 'drizzle-orm'
 import { getDb } from '../../db/index.ts'
 import { torrents, watchStates } from '../../db/schema.ts'
 import {
@@ -238,7 +239,7 @@ async function refreshPrivacy(torrent: Torrent, enginePrivate = false) {
   })
 }
 
-function update(id: string, values: Partial<typeof torrents.$inferInsert>) {
+function update(id: string, values: SQLiteUpdateSetSource<typeof torrents>) {
   return getDb()
     .update(torrents)
     .set(values)
@@ -664,7 +665,7 @@ function withFiles(selected: number[] | null, added: number[]) {
  * библиотеке ложатся рядом с серией. Дорожки не добавляются — их выбирают
  * руками: у раздачи их бывает на десятки гигабайт.
  */
-function withSubtitles(torrent: Torrent, files: number[]) {
+export function withSubtitles(torrent: Torrent, files: number[]) {
   const all = torrent.files ?? []
   const subtitles = files.flatMap(index =>
     isVideoFile(all[index]?.path ?? '')
@@ -734,7 +735,12 @@ export function linkTitle(torrent: Torrent, titleId: string) {
   recordTitleLink(torrent.id, titleId)
   return torrent.titleId === titleId
     ? torrent
-    : update(torrent.id, { titleId })
+    : update(torrent.id, {
+        titleId,
+        // Снимок торрента мог устареть после явного решения пользователя.
+        matchStatus: sql`case when ${torrents.titleId} is not ${titleId}
+          and ${torrents.matchStatus} = 'user' then null else ${torrents.matchStatus} end`,
+      })
 }
 
 /**

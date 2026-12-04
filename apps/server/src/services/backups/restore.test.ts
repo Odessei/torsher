@@ -1,6 +1,7 @@
 import type { BackupPaths } from './paths.ts'
 import { Buffer } from 'node:buffer'
 import {
+  copyFileSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -9,9 +10,17 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import Database from 'better-sqlite3'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest'
 import {
   migrationsBefore,
   migrationsWithExtra,
@@ -46,18 +55,45 @@ const OLD_COUNT = 12
 const backupKey = Buffer.alloc(32, 9)
 const currentKey = Buffer.alloc(32, 1)
 const temp: string[] = []
+let templateDir: string | undefined
+let templateDbPath: string
+let plainBackupPath: string | undefined
 
 function track<T extends string>(dir: T) {
   temp.push(dir)
   return dir
 }
 
-afterEach(() => {
-  vi.restoreAllMocks()
-
+function removeTestData() {
   for (const dir of temp.splice(0))
     rmSync(dir, { recursive: true, force: true })
+}
+
+beforeAll(async () => {
+  // Каждый сценарий получает копии готовой схемы и исходного бэкапа.
+  templateDir = tempDataDir()
+  const { db, dbPath } = createFileDb(templateDir)
+  db.close()
+  templateDbPath = dbPath
+  plainBackupPath = await backupOf(MIGRATIONS_DIR, templateDir)
 })
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  removeTestData()
+})
+
+afterAll(() => {
+  removeTestData()
+  if (templateDir)
+    rmSync(templateDir, { recursive: true, force: true })
+})
+
+function currentDb(dataDir: string) {
+  const dbPath = join(dataDir, 'torsher.db')
+  copyFileSync(templateDbPath, dbPath)
+  return { db: openFileDb(dbPath), dbPath }
+}
 
 /** Копия базы, созданной миграциями `migrationsFolder` */
 async function backupOf(
@@ -65,8 +101,16 @@ async function backupOf(
   target: string,
   prepare?: (db: Database.Database) => void,
 ) {
+  if (plainBackupPath && migrationsFolder === MIGRATIONS_DIR && !prepare) {
+    const path = join(target, basename(plainBackupPath))
+    copyFileSync(plainBackupPath, path)
+    return path
+  }
   const source = track(tempDataDir())
-  const { db, dbPath } = createFileDb(source, migrationsFolder)
+  const { db, dbPath }
+    = migrationsFolder === MIGRATIONS_DIR
+      ? currentDb(source)
+      : createFileDb(source, migrationsFolder)
 
   seedData(db)
   prepare?.(db)
@@ -87,7 +131,7 @@ async function backupOf(
 /** Сервер со своей базой, ключом секретов и каталогом копий */
 function server() {
   const dataDir = track(tempDataDir())
-  const { db, dbPath } = createFileDb(dataDir)
+  const { db, dbPath } = currentDb(dataDir)
   const now = Date.now()
 
   db.prepare(
@@ -133,11 +177,12 @@ function files(dbPath: string) {
   }
 }
 
-describe('восстановление', () => {
+// Восстановление запускает реальные worker threads и ждёт записи SQLite и fsync.
+describe('восстановление', { timeout: 15_000 }, () => {
   it('omits external integrations from a plain backup and restores only their encrypted settings without LAN approval', async () => {
     const { dbPath, backups, paths } = server()
     const source = track(tempDataDir())
-    const { db, dbPath: sourcePath } = createFileDb(source)
+    const { db, dbPath: sourcePath } = currentDb(source)
     seedData(db)
     const encryptedUrl = encryptWith(
       backupKey,
@@ -249,6 +294,86 @@ describe('восстановление', () => {
         .get(),
     ).toEqual({ value: 'true' })
     restored.close()
+  })
+
+  it('восстановление сохраняет гостевой профиль и отзывает его сохранённый доступ', async () => {
+    const { dbPath, backups, paths } = server()
+    const backup = await backupOf(MIGRATIONS_DIR, backups, (db) => {
+      db.exec(`
+        INSERT INTO profiles (id, name, color, poster_rating, created_at)
+        VALUES ('private-profile', 'Guest', 'violet', '["tmdb"]', 1);
+        INSERT INTO guest_accounts
+          (id, username, username_key, password_hash, profile_id, active, version, can_request, created_at)
+        VALUES ('guest', 'Guest', 'guest', 'hash', 'private-profile', 1, 4, 1, 1);
+        INSERT INTO guest_sessions (id, account_id, version, kind, token_hash, created_at, expires_at)
+        VALUES ('session', 'guest', 4, 'browser', 'session-hash', 1, 9999999999999);
+        INSERT INTO guest_pairings (secret_hash, code, expires_at, account_id, profile_id, browser_session_id, version)
+        VALUES ('pairing-hash', 'ABCDEF', 9999999999999, 'guest', 'private-profile', 'session', 4);
+        INSERT INTO guest_invitations (id, kind, token_hash, account_id, created_at, expires_at)
+        VALUES ('reset', 'reset', 'reset-hash', 'guest', 1, 9999999999999);
+      `)
+    })
+
+    await request(backup, paths)
+    expect(await applyPendingRestore(paths)).toMatchObject({ applied: true })
+
+    const restored = new Database(dbPath, { readonly: true })
+    try {
+      expect(
+        restored
+          .prepare(
+            'SELECT active, version, profile_id, can_request FROM guest_accounts',
+          )
+          .get(),
+      ).toEqual({
+        active: 0,
+        version: 5,
+        profile_id: 'private-profile',
+        can_request: 1,
+      })
+      expect(
+        restored
+          .prepare('SELECT name FROM profiles WHERE id = ?')
+          .get('private-profile'),
+      ).toEqual({ name: 'Guest' })
+      expect(count(restored, 'guest_sessions')).toBe(0)
+      expect(count(restored, 'guest_pairings')).toBe(0)
+      expect(
+        restored.prepare('SELECT revoked_at FROM guest_invitations').get(),
+      ).toEqual({ revoked_at: expect.any(Number) })
+    }
+    finally {
+      restored.close()
+    }
+  })
+
+  it('восстановление очищает разрешения общего «Позже» и сохраняет личные списки', async () => {
+    const { dbPath, backups, paths } = server()
+    const backup = await backupOf(MIGRATIONS_DIR, backups, (db) => {
+      db.exec(`
+        INSERT INTO profiles (id, name, color, poster_rating, created_at, pin_hash)
+        VALUES ('protected', 'A', 'violet', '["tmdb"]', 1, 'old-hash'),
+               ('recipient', 'B', 'violet', '["tmdb"]', 1, NULL);
+        INSERT INTO shared_watchlist_permissions
+          (source_profile_id, recipient_profile_id, revision)
+        VALUES ('protected', 'recipient', 'previously-granted');
+        INSERT INTO profile_titles (profile_id, title_id, watchlist_at, updated_at)
+        VALUES ('protected', 'tmdb:movie:1', 1, 1),
+               ('recipient', 'tmdb:movie:1', 2, 2);
+      `)
+    })
+
+    await request(backup, paths)
+    expect(await applyPendingRestore(paths)).toMatchObject({ applied: true })
+
+    const restored = new Database(dbPath, { readonly: true })
+    try {
+      expect(count(restored, 'shared_watchlist_permissions')).toBe(0)
+      expect(count(restored, 'profile_titles')).toBe(2)
+    }
+    finally {
+      restored.close()
+    }
   })
 
   it('старая копия на новой схеме: миграции догоняют, данные и аккаунт на месте', async () => {
@@ -577,7 +702,7 @@ describe('восстановление', () => {
   it('копия без аккаунта — not_torsher уже на проверке', async () => {
     const { dataDir, backups } = server()
     const source = track(tempDataDir())
-    const { db, dbPath } = createFileDb(source)
+    const { db, dbPath } = currentDb(source)
 
     db.close()
 

@@ -14,6 +14,7 @@ import {
   withPosterRatings,
 } from '../services/mine/index.ts'
 import { minePersonalRoutes } from './minePersonal.ts'
+import { sharedWatchlistRoutes } from './sharedWatchlist.ts'
 
 const guardResponses = {
   401: messageResponse,
@@ -23,10 +24,12 @@ const guardResponses = {
 export const mineRoutes: FastifyPluginAsyncZod = async (app) => {
   app.addHook('onRequest', requireViewer)
   app.register(minePersonalRoutes, { prefix: '/v1' })
+  app.register(sharedWatchlistRoutes, { prefix: '/shared-watchlist' })
 
   app.get(
     '',
     {
+      config: { guest: true },
       schema: {
         operationId: 'getMine',
         tags: ['Mine'],
@@ -46,6 +49,7 @@ export const mineRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get(
     '/items',
     {
+      config: { guest: true },
       schema: {
         operationId: 'getMineItems',
         tags: ['Mine'],
@@ -59,6 +63,8 @@ export const mineRoutes: FastifyPluginAsyncZod = async (app) => {
       },
     },
     async (request, reply) => {
+      if (request.guest && request.query.section === 'collection')
+        return reply.code(404).send({ message: 'Collection not found' })
       try {
         const page = await mineItems(request.profileId, request.query)
 

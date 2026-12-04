@@ -1,4 +1,5 @@
 import type { FastifyReply, FastifyRequest } from 'fastify'
+import type { RoomFile } from '../media/roomFile.ts'
 import { createReadStream } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { Readable } from 'node:stream'
@@ -7,6 +8,7 @@ import { recordMediaActivity } from '../libraryMaintenance/provenance.ts'
 import { trackPlayback } from '../segments/activity.ts'
 import { contentTypeOf } from '../torrents/index.ts'
 import { playableMediaFile } from './folders.ts'
+import { libraryProbeKey } from './playedSource.ts'
 
 /** `bytes=start-end` → границы; `undefined` — заголовка нет, `null` — вне файла */
 export function parseRange(header: string | undefined, size: number) {
@@ -40,6 +42,8 @@ export async function sendLibraryFile(
   reply: FastifyReply,
   id: string,
   profileId: string,
+  current?: () => boolean,
+  roomFile?: RoomFile,
 ) {
   reply.raw.once('close', acquireMaintenanceLease({ mediaFileId: id }))
   const found = playableMediaFile(id, profileId)
@@ -47,8 +51,15 @@ export async function sendLibraryFile(
     = found
       && found.folder.status === 'ok'
       && (await stat(found.path).catch(() => undefined))
-  if (!found || !info || !info.isFile())
+  if (
+    !found
+    || !info
+    || !info.isFile()
+    || (current && !current())
+    || (roomFile && roomFile.revision !== libraryProbeKey(id, info))
+  ) {
     return reply.code(404).send({ message: 'File not found' })
+  }
   reply.raw.once('close', trackPlayback())
   const size = info.size
   const range = parseRange(request.headers.range, size)
@@ -58,7 +69,8 @@ export async function sendLibraryFile(
       .header('Content-Range', `bytes */${size}`)
       .send({ message: 'Range not satisfiable' })
   }
-  recordMediaActivity(found.file.id)
+  if (!request.guest)
+    recordMediaActivity(found.file.id)
   reply
     .header('Accept-Ranges', 'bytes')
     .header('Content-Type', contentTypeOf(found.file.relPath))
@@ -69,7 +81,24 @@ export async function sendLibraryFile(
       .header('Content-Range', `bytes ${range.start}-${range.end}/${size}`)
   }
   reply.header('Content-Length', range ? range.end - range.start + 1 : size)
-  return request.method === 'HEAD'
-    ? reply.send(Readable.from([]))
-    : reply.send(createReadStream(found.path, range ?? undefined))
+  if (request.method === 'HEAD')
+    return reply.send(Readable.from([]))
+
+  const body = roomFile
+    ? roomFile.stream(range?.start ?? 0, range?.end ?? size - 1)
+    : createReadStream(found.path, range ?? undefined)
+  if (roomFile)
+    reply.raw.once('close', () => body.destroy())
+  if (current) {
+    const guard = setInterval(() => {
+      if (current())
+        return
+      clearInterval(guard)
+      body.destroy()
+      reply.raw.destroy()
+    }, 1000)
+    guard.unref()
+    reply.raw.once('close', () => clearInterval(guard))
+  }
+  return reply.send(body)
 }

@@ -13,6 +13,8 @@ import { deviceRoutes } from './devices.ts'
 import { engineRoutes } from './engine.ts'
 import { externalListRoutes } from './externalLists.ts'
 import { followRoutes } from './follow.ts'
+import { guestRequestRoutes } from './guestRequests.ts'
+import { guestRoutes } from './guests.ts'
 import { hlsRoutes } from './hls.ts'
 import { homeRoutes } from './home.ts'
 import { imageRoutes } from './images.ts'
@@ -43,7 +45,9 @@ import { transferRoutes } from './transfer.ts'
 import { updateRoutes } from './updates.ts'
 import { usenetOwnerRoutes, usenetViewerRoutes } from './usenet.ts'
 import { userRoutes } from './users.ts'
+import { WatchTogetherRegistry } from '../services/watchTogether/registry.ts'
 import { ipRateLimit } from '../utils/rateLimit.ts'
+import { watchTogetherRoutes } from './watchTogether.ts'
 
 export const apiRoutes: FastifyPluginAsyncZod = async (app) => {
   const requestLimit = ipRateLimit(600)
@@ -61,6 +65,11 @@ export const apiRoutes: FastifyPluginAsyncZod = async (app) => {
 
     return requestLimit.call(app, request, reply)
   })
+
+  const rooms = new WatchTogetherRegistry()
+  app.decorate('watchTogether', rooms)
+  app.addHook('preClose', async () => rooms.close())
+  app.register(watchTogetherRoutes, { prefix: '/watch-together' })
 
   app.get(
     '/health',
@@ -88,8 +97,10 @@ export const apiRoutes: FastifyPluginAsyncZod = async (app) => {
   app.register(overviewRoutes, { prefix: '/overview' })
   app.register(updateRoutes, { prefix: '/updates' })
   app.register(notificationRoutes, { prefix: '/notifications' })
+  app.register(guestRequestRoutes, { prefix: '/guest-requests' })
   app.register(authRoutes, { prefix: '/auth' })
   app.register(userRoutes, { prefix: '/users' })
+  app.register(guestRoutes, { prefix: '/guests' })
   app.register(catalogRoutes, { prefix: '/catalog' })
   app.register(homeRoutes, { prefix: '/home' })
   app.register(imageRoutes, { prefix: '/img' })

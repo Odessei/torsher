@@ -96,7 +96,7 @@ else {
   watch(
     () => session.profile?.id,
     (id) => {
-      if (id)
+      if (id && !session.guest)
         diagnosticProfileChanged(id)
       else stopDiagnostics()
     },

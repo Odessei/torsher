@@ -18,6 +18,7 @@ import {
   buildPlaylist,
   getSession,
   SegmentTimeoutError,
+  stopSession,
   TranscodeFailedError,
 } from '../services/media/index.ts'
 import { sessionAccessible } from '../services/profiles/playbackAccess.ts'
@@ -56,17 +57,24 @@ export const hlsRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get(
     '/:id/main.m3u8',
     {
+      config: { guest: true, roomStream: true },
       schema: { hide: true, params: hlsParams, querystring: streamQuery },
     },
     async (request, reply) => {
+      const streamId = request.guestStreamId ?? request.roomStreamId
+      if (streamId && streamId !== request.params.id)
+        return reply.code(404).send({ message: 'Playback not found' })
       const session = getSession(request.params.id, streamSubjectOf(request))
       const hls = session?.hls
 
       if (
         !session
         || !sessionAccessible(session, request.profileId)
+        || (request.guest && !session.library)
         || !hls
         || !session.media?.duration
+        || (session.library?.roomFile
+          && !(await session.library.roomFile.currentRevision()))
       ) {
         logUnknownSession(request, request.params.id)
         return reply.code(404).send({ message: 'Playback not found' })
@@ -89,6 +97,7 @@ export const hlsRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get(
     '/:id/:segment',
     {
+      config: { guest: true, roomStream: true },
       schema: {
         hide: true,
         params: hlsSegmentParams,
@@ -96,11 +105,21 @@ export const hlsRoutes: FastifyPluginAsyncZod = async (app) => {
       },
     },
     async (request, reply) => {
+      const streamId = request.guestStreamId ?? request.roomStreamId
+      if (streamId && streamId !== request.params.id)
+        return reply.code(404).send({ message: 'Playback not found' })
       const session = getSession(request.params.id, streamSubjectOf(request))
       const hls = session?.hls
       const index = Number.parseInt(request.params.segment, 10)
 
-      if (!session || !sessionAccessible(session, request.profileId) || !hls) {
+      if (
+        !session
+        || !sessionAccessible(session, request.profileId)
+        || (request.guest && !session.library)
+        || !hls
+        || (session.library?.roomFile
+          && !(await session.library.roomFile.currentRevision()))
+      ) {
         logUnknownSession(request, request.params.id)
         return reply.code(404).send({ message: 'Segment not found' })
       }
@@ -111,7 +130,20 @@ export const hlsRoutes: FastifyPluginAsyncZod = async (app) => {
       // hls.js отменяет запрос сегмента при перемотке: ждать дальше незачем
       const controller = new AbortController()
 
-      reply.raw.on('close', () => controller.abort())
+      const roomFile = session.library?.roomFile
+      const roomGuard
+        = roomFile
+          && setInterval(() => {
+            if (!roomFile.current()) {
+              controller.abort()
+              reply.raw.destroy()
+            }
+          }, 1000)
+      roomGuard?.unref()
+      reply.raw.on('close', () => {
+        controller.abort()
+        clearInterval(roomGuard)
+      })
 
       let file: FileHandle
 
@@ -147,6 +179,8 @@ export const hlsRoutes: FastifyPluginAsyncZod = async (app) => {
         }
 
         if (err instanceof TranscodeFailedError) {
+          if (request.guest)
+            await stopSession(session.id, 'client')
           recordFailure(
             'playback',
             'transcode_failed',
@@ -163,10 +197,11 @@ export const hlsRoutes: FastifyPluginAsyncZod = async (app) => {
       }
 
       if (
-        session.addonMedia
+        (session.addonMedia || roomFile || request.guest)
         && (getSession(session.id, streamSubjectOf(request)) !== session
           || !sessionAccessible(session, request.profileId)
-          || (request.deviceId
+          || (roomFile && !(await roomFile.currentRevision()))
+          || ((request.deviceId || request.guest)
             && !viewerStillOnProfile(request, request.profileId)))
       ) {
         await file.close()
