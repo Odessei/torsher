@@ -232,3 +232,20 @@ bytes in the seed client to distinguish a registered seed from a transfer.
 
 To stop the scanner, disable `appbox-cross-seed.timer` and stop the service.
 The `torsher-cross-seed@` instances can also be stopped independently.
+
+## Torrent inventory
+
+`torrent_ui.mjs` serves the Torsher and cross-seed job lists together at
+`/torrent-ui/`. It displays progress and transfer rates and links to the
+Torsher Downloads page for management. The two processes share a Unix socket.
+
+- On the host, run `node torrent_ui.mjs bridge SOCKET CROSS_SEED_STATE` with
+  the existing cross-seed account. Keep the socket in a directory with mode
+  `0700`. Use a service manager to start it and clean up stale socket files.
+- In a front-end container, run `node torrent_ui.mjs web SOCKET TORSHER_ORIGIN`.
+  Mount the socket directory read-only and use Torsher's internal HTTP origin.
+  The process listens on port 8080. Configure its health check to expect a
+  redirect from an unauthenticated request to `/torrent-ui/`.
+- Scope the route to the owner's host and IP allowlist. Use the same HTTPS
+  origin as the Torsher panel so its owner session applies to both paths.
+  Keep the bridge, internal service ports and local instance settings private.
