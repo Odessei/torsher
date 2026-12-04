@@ -15,7 +15,7 @@ packages:
   - packages/*
 
 overrides:
-  '@mapbox/node-pre-gyp>tar': 8.0.0
+  '@mapbox/node-pre-gyp>tar': 8.1.2
   esbuild@<0.25.0: 0.25.12
   fast-uri@<3.1.9: 3.1.9
   fast-uri@>=4.0.0 <4.2.4: 4.2.4

@@ -163,7 +163,7 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  '@mapbox/node-pre-gyp>tar': 8.0.0
+  '@mapbox/node-pre-gyp>tar': 8.1.2
   esbuild@<0.25.0: 0.25.12
   fast-uri@<3.1.9: 3.1.9
   fast-uri@>=4.0.0 <4.2.4: 4.2.4
@@ -6432,8 +6432,8 @@ packages:
   tar-stream@3.2.2:
     resolution: {integrity: sha512-+8NeqHRjQWH9nYlwo2gamAMImZCVzI4UoEgDpWorBt9OEfppiZn+uSkskzQKPWIZyji/C8fpWO7u69G0DX0tbg==}
 
-  tar@8.0.0:
-    resolution: {integrity: sha512-tpXKQS/jFJRDHsrSWBJf4SFCS7R2L/l7yDlujqDVMtb/Vafxcix6pbpHRjAsWUC0MwUfgjo+LYcYwQEpxbGV5Q==}
+  tar@8.1.2:
+    resolution: {integrity: sha512-yzdgDKPqRFlEYBtTJVP91hT2zyTwadRzAALlGccmGhNYucV2iJyShQLTdSAh/YY9efLmjNjkktsvAwhVg6Sifw==}
     engines: {node: '>=22'}
 
   teex@1.0.1:
@@ -8282,7 +8282,7 @@ snapshots:
       node-fetch: 2.7.0
       nopt: 8.1.0
       semver: 7.8.5
-      tar: 8.0.0
+      tar: 8.1.2
     transitivePeerDependencies:
       - encoding
       - supports-color
@@ -13519,7 +13519,7 @@ snapshots:
       - bare-buffer
       - react-native-b4a
 
-  tar@8.0.0: {}
+  tar@8.1.2: {}
 
   teex@1.0.1:
     dependencies:
