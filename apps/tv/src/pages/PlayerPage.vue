@@ -1,4 +1,15 @@
 <script setup lang="ts">
+import type { RoomEntry } from '../lib/watchTogether.ts'
+import ActionButton from '../components/ActionButton.vue'
+import { isWebos } from '../platform/webos.ts'
+import WatchTogetherControls from '../components/player/WatchTogetherControls.vue'
+import { useWatchTogether } from '../composables/useWatchTogether.ts'
+import {
+  roomSupported,
+  watchTogetherEntry,
+  watchTogetherInvitation,
+} from '../lib/watchTogether.ts'
+
 import { playbackResume, sourceReturnState } from '../lib/sourceReturn.ts'
 import type {
   Continuation,
@@ -43,6 +54,7 @@ import SourcesScreen from '../components/SourcesScreen.vue'
 import LibraryVersionPicker from '../components/LibraryVersionPicker.vue'
 import { useLibraryPicker } from '../composables/useLibraryPicker.ts'
 import { libraryChoices, libraryFilesFor } from '../lib/library.ts'
+import { guestSession } from '../lib/guestSession.ts'
 import type { SourceChoice } from '../components/SourcesScreen.vue'
 import PlayerEpisodes from '../components/player/PlayerEpisodes.vue'
 import PlayerSettings from '../components/player/PlayerSettings.vue'
@@ -153,6 +165,7 @@ const props = defineProps<{
   start?: string
   restartRequest?: string
   cycleId?: string
+  roomEntry?: RoomEntry
   // Озвучка, которую слушали в прошлой раздаче: после смены раздачи
   voice?: string
   automatic?: AutomaticPlayback
@@ -189,6 +202,7 @@ const player = usePlayback(
   diagnosticContext,
   profileId,
   props.cycleId,
+  props.roomEntry?.binding,
 )
 const { playback, stats } = player
 // Пиры и скорость — только у раздачи: файл библиотеки играется с диска
@@ -284,13 +298,106 @@ const phase = ref<'starting' | 'buffering' | 'playing'>('starting')
 const fromStart = ref(false)
 const stalled = ref(false)
 const paused = ref(false)
+const restarting = ref(false)
+let leaving = false
+const room
+  = props.roomEntry
+    && useWatchTogether(
+      props.roomEntry,
+      () => {
+        const element = video.value
+        const generation = playback.value?.roomMediaGeneration
+        if (!element || generation === undefined || restarting.value)
+          return undefined
+        return {
+          element,
+          generation,
+          sourceTime: hls.sourceTime,
+          mediaTime: hls.mediaTime,
+          clockReady: playback.value?.mode === 'direct' || hls.clockReady(),
+          seekOnly: hasNativePlayer || isWebos(),
+        }
+      },
+      () => {
+        resetViewingSamples()
+        player.captureCheckpoint('seek')
+      },
+    )
+const roomError = ref(false)
+const openingRoom = ref(false)
+const roomAction = computed(() =>
+  room
+    ? t('watchTogether.watch')
+    : roomSupported()
+      && isLibrary
+      && !!playbackTitle
+      && !props.cycleId
+      && phase.value === 'playing'
+      && (playback.value?.mode === 'direct' || hls.usesHlsJs())
+      ? t('watchTogether.create')
+      : undefined,
+)
+
+async function openRoom() {
+  if (room) {
+    openPanel('room')
+    return
+  }
+  const sessionId = playback.value?.sessionId
+  const el = video.value
+  if (!sessionId || !el || el.seeking || openingRoom.value)
+    return
+  openingRoom.value = true
+  roomError.value = false
+  try {
+    const created = await api.watchTogether.postWatchTogetherCreate({
+      sessionId,
+      positionSec: hls.sourceTime(el.currentTime),
+    })
+    if (leaving || playback.value?.sessionId !== sessionId) {
+      void api.watchTogether
+        .postWatchTogetherLeave({ binding: created.binding })
+        .catch(() => {})
+      return
+    }
+    watchTogetherEntry.value = created
+    watchTogetherInvitation.value = created.invitation
+    await router.replace('/play/library/room')
+  }
+  catch {
+    roomError.value = true
+  }
+  finally {
+    openingRoom.value = false
+  }
+}
+
+if (room) {
+  watch(room.ended, (closed) => {
+    if (closed && !leaving)
+      exit()
+  })
+  watch(
+    () => session.profile?.id,
+    (id) => {
+      if (id !== profileId && !leaving)
+        exit()
+    },
+  )
+}
 const position = ref(0)
 const tracks = usePlayerTracks(playback, video, position, restartWith)
 const voiceNotice = ref('')
 let pendingVoiceNotice = ''
 const duration = ref(Number.NaN)
 type Panel
-  = 'audio' | 'subtitles' | 'episodes' | 'source' | 'settings' | 'versions'
+  = | 'audio'
+    | 'subtitles'
+    | 'episodes'
+    | 'source'
+    | 'settings'
+    | 'versions'
+    | 'room'
 
 const panel = ref<Panel | null>(null)
 const settingsPanel = ref<InstanceType<typeof PlayerSettings>>()
@@ -333,7 +440,6 @@ const bufferingSince = ref(Date.now())
 const statsPollingSince = ref(Date.now())
 // Смена дорожки перезапуском: до нового потока на экране сцена с лоадером, а
 // клавиши, кроме Back, не работают — перемотка потерялась бы при старте
-const restarting = ref(false)
 // Поток оборвался: ждём паузу перед повтором или идёт сам повтор
 const reconnecting = ref(false)
 // Пиры есть, но раздача не успевает, а повторы кончились: ждём с подписью
@@ -550,7 +656,6 @@ const upNext = computed(() => {
 const ended = ref(false)
 const upNextDismissed = ref(false)
 // Уходим к другой серии или раздаче: второй переход не начинаем
-let leaving = false
 const consent = useContinuationConsent(
   run => run === launch && !leaving,
   diagnosticContext,
@@ -655,6 +760,10 @@ watch(
   () => player.viewingConflict?.value,
   (conflict) => {
     if (conflict) {
+      if (room) {
+        exit()
+        return
+      }
       hls.detach()
       video.value?.pause()
     }
@@ -1073,12 +1182,15 @@ function save(
       ? 'stop'
       : 'pause',
 ) {
+  const sharedPosition = room?.observedPosition()
+  if (room && (!room.canCheckpoint() || sharedPosition === undefined))
+    return Promise.resolve()
   if (
     !awaitingPicture()
     && videoTimePolicy({ phase: phase.value, restarting: restarting.value }).save
   ) {
     return player.saveWatchState(
-      osd.scrub.value?.target ?? position.value,
+      sharedPosition ?? osd.scrub.value?.target ?? position.value,
       knownDuration.value,
       reason,
       context,
@@ -1188,6 +1300,9 @@ async function switchTo(
     return
   }
 
+  if (guestSession.value)
+    return
+
   leaving = true
   const run = ++launch
   playerSummary('next')
@@ -1244,7 +1359,7 @@ async function switchTo(
 function playNext(
   trigger: 'remote' | 'pointer' | 'countdown' | 'ended' | 'OSD_next' = 'remote',
 ) {
-  if (!upNext.value || leaving)
+  if (room || !upNext.value || leaving)
     return
   const context = diagnosticAction(diagnosticContext)
   diagnostic(
@@ -1395,12 +1510,22 @@ async function switchToLibrary(
 }
 
 function exit() {
+  if (room && leaving)
+    return
   const checkpoint = checkpointSession('stop')
   backDiagnostic('exit')
   playerSummary('exit')
   launch++
   leaving = true
   consent.cancel()
+  if (room) {
+    void save('exit', diagnosticContext, checkpoint)
+    room.leave()
+    hls.detach()
+    player.close()
+    void router.replace('/watch-together')
+    return
+  }
   hls.detach()
   player.close()
   save('exit', diagnosticContext, checkpoint)
@@ -1425,10 +1550,28 @@ function backFromPlayer() {
 }
 
 function play() {
+  if (room) {
+    if (room.needsGesture.value)
+      room.enablePlayback()
+    else void room.command('play')
+    return
+  }
   video.value?.play().catch(() => {})
 }
 
 function toggle() {
+  if (room) {
+    if (room.needsGesture.value) {
+      room.enablePlayback()
+    }
+    else {
+      void room.command(
+        room.snapshot.value.phase === 'paused' ? 'play' : 'pause',
+      )
+    }
+    osd.show()
+    return
+  }
   const el = video.value
 
   if (!el || phase.value !== 'playing')
@@ -1462,7 +1605,7 @@ function onSeeked() {
 }
 
 function onSeeking() {
-  if (pendingSeek)
+  if (room || pendingSeek)
     return
   resetViewingSamples()
   save('checkpoint', diagnosticContext, undefined, 'seek')
@@ -1477,6 +1620,10 @@ function seekTo(
     return
 
   const target = clampTime(seconds, knownDuration.value)
+  if (room) {
+    void room.command('seek', target)
+    return
+  }
 
   pendingSeek = { from: hls.sourceTime(el.currentTime), to: target, trigger }
   el.currentTime = hls.mediaTime(target)
@@ -1493,6 +1640,10 @@ function seekTo(
 
 // Кнопка пропадает из-под фокуса: он уходит на таймлайн
 function playFromStart() {
+  if (room) {
+    seekTo(0)
+    return
+  }
   if (playback.value?.viewing && viewingScope) {
     void restartWith(
       { ...tracks.selection(), startPosition: 0 },
@@ -1552,15 +1703,24 @@ function onMedia(
   key: Extract<KeyAction, { type: 'media' }>['key'],
   held: boolean,
 ) {
-  if (key === 'stop')
+  if (key === 'stop') {
     exit()
-  else if (key === 'forward' || key === 'rewind')
-    osd.step(key === 'forward' ? 1 : -1, held)
-  else if (key === 'play')
+  }
+  else if (key === 'forward' || key === 'rewind') {
+    if (!room || room.host.value)
+      osd.step(key === 'forward' ? 1 : -1, held)
+  }
+  else if (key === 'play') {
     play()
-  else if (key === 'pause')
-    video.value?.pause()
-  else toggle()
+  }
+  else if (key === 'pause') {
+    if (room)
+      void room.command('pause')
+    else video.value?.pause()
+  }
+  else {
+    toggle()
+  }
 }
 
 /**
@@ -1671,7 +1831,7 @@ function onKey(action: KeyAction, event: KeyboardEvent) {
     action.type === 'move'
     && (action.direction === 'left' || action.direction === 'right')
   ) {
-    if (hidden || onTimeline) {
+    if ((!room || room.host.value) && (hidden || onTimeline)) {
       osd.step(action.direction === 'right' ? 1 : -1, event.repeat)
       return true
     }
@@ -1707,10 +1867,11 @@ async function begin(from: number) {
 
   // Свёрнутое приложение ставит паузу и на остановленном видео, без события
   // `pause`: поток не должен стартовать в фоне
-  const stayPaused = keepPaused || document.hidden
+  const stayPaused = !!room || keepPaused || document.hidden
 
   begun = true
-  startPausedBy = keepPaused ? 'viewer' : document.hidden ? 'hidden' : null
+  startPausedBy
+    = room || keepPaused ? 'viewer' : document.hidden ? 'hidden' : null
   keepPaused = false
   clearTimeout(metadataTimer)
 
@@ -1761,6 +1922,11 @@ async function begin(from: number) {
   }
 
   // Приложение могли свернуть, пока подключался hls.js
+  if (room && current.mode === 'hls' && (hasNativePlayer || !hls.usesHlsJs())) {
+    roomError.value = true
+    failAt('unsupported', {})
+    return
+  }
   if (stayPaused || paused.value || document.hidden)
     return
 
@@ -2178,6 +2344,8 @@ async function onTracksSelect(id: string) {
 }
 
 function openPanel(kind: Panel) {
+  if (room && kind !== 'audio' && kind !== 'subtitles' && kind !== 'room')
+    return
   resetBack()
   panel.value = kind
   osd.hold()
@@ -2214,11 +2382,11 @@ function onLoadedMetadata() {
 
   clearTimeout(metadataTimer)
   duration.value = el.duration
-  el.defaultPlaybackRate = speed.value
-  el.playbackRate = speed.value
+  el.defaultPlaybackRate = room ? 1 : speed.value
+  el.playbackRate = el.defaultPlaybackRate
   tracks.refresh()
 
-  if (startAt > 0)
+  if (!room && startAt > 0)
     el.currentTime = hls.mediaTime(clampTime(startAt, knownDuration.value))
 
   if (startPausedBy)
@@ -2316,6 +2484,11 @@ function onWaiting() {
 }
 
 function onPause() {
+  if (room) {
+    paused.value = true
+    osd.show()
+    return
+  }
   if (holding || player.viewingConflict?.value)
     return
 
@@ -2478,6 +2651,8 @@ function failAt(kind: PlayerError | undefined, failure: PlayerFailure) {
 // Старые ТВ на обрыв прямого потока отвечают не ошибкой, а концом файла.
 // Настоящий конец серии — переход к следующей или пауза с OSD и плашкой
 function onEnded() {
+  if (room)
+    return
   const el = video.value
 
   if (restarting.value || !el)
@@ -2553,6 +2728,10 @@ function onPointer(event: MouseEvent) {
 }
 
 function onVisibility() {
+  if (room) {
+    room.visibilityChanged()
+    return
+  }
   const el = video.value
 
   if (!document.hidden) {
@@ -2651,6 +2830,10 @@ const initialRestart = viewingScope
   ? viewingRestartFor(viewingScope, props.restartRequest, historyEntry)
   : undefined
 let openingRestart = initialRestart?.consumed ? undefined : initialRestart
+let roomRestart
+  = room?.host.value && viewingScope
+    ? stageViewingRestart(viewingScope, historyEntry)
+    : undefined
 let startFromBeginning
   = !!openingRestart
     || (props.start === '0'
@@ -2680,18 +2863,21 @@ async function start() {
     return
   const fromBeginning = startFromBeginning && !returnedPlayback
   const startup = player.start(
-    returnedPlayback
-      ? { startPosition: returnedPlayback.position }
-      : fromBeginning
-        ? { startPosition: 0 }
-        : undefined,
-    fromBeginning ? openingRestart : undefined,
+    room
+      ? { startPosition: room.snapshot.value.anchorPositionSec }
+      : returnedPlayback
+        ? { startPosition: returnedPlayback.position }
+        : fromBeginning
+          ? { startPosition: 0 }
+          : undefined,
+    room ? roomRestart : fromBeginning ? openingRestart : undefined,
   )
   startStats()
   const outcome = await startup
   if (outcome === 'ready') {
     startFromBeginning = false
     openingRestart = undefined
+    roomRestart = undefined
   }
 
   if (run !== launch || leaving)
@@ -2781,6 +2967,9 @@ onMounted(() => {
     watchProgress()
   }, 1000)
   document.addEventListener('visibilitychange', onVisibility)
+  room?.start()
+  if (room?.host.value && watchTogetherInvitation.value)
+    openPanel('room')
   void start()
 })
 
@@ -2845,6 +3034,34 @@ onBeforeUnmount(() => {
       @error="onError"
       @ended="onEnded"
     />
+    <div
+      v-if="
+        roomError
+          || (room
+            && (room.disconnected.value
+              || room.needsGesture.value
+              || room.snapshot.value.phase === 'preparing'))
+      "
+      class="player__room-status"
+      role="status"
+    >
+      {{
+        t(
+          roomError
+            ? "watchTogether.unavailable"
+            : room?.disconnected.value
+              ? "watchTogether.reconnect"
+              : "watchTogether.preparing",
+        )
+      }}
+      <ActionButton
+        v-if="room?.needsGesture.value"
+        v-focusable
+        icon="play"
+        :label="t('title.watch')"
+        @click="room.enablePlayback()"
+      />
+    </div>
 
     <!--
       До первого кадра и при ошибке — одна сцена: фон и шапка не перерисовываются
@@ -2945,15 +3162,20 @@ onBeforeUnmount(() => {
         :now="now"
         :audio-label="tracks.audioLabel.value"
         :subtitles-label="subtitleSearchLabel"
-        :from-start="fromStart"
+        :from-start="!room && fromStart"
+        :room-label="roomAction"
+        :transport-locked="!!room && !room.host.value"
+        :show-settings="!room"
         :titled="
-          !!titleId
+          !room
+            && !!titleId
             && (!lacksSources() || art?.hasAddonStreams || hasLibraryVersions)
         "
-        :series="!!(titleId && season && episode)"
+        :series="!room && !!(titleId && season && episode)"
         :source-label="tracks.caption.value ?? ''"
-        :has-next="!!upNext"
-        :skip-label="skipLabel"
+        :has-next="!room && !!upNext"
+        :skip-label="room ? undefined : skipLabel"
+        @room="openRoom"
         @skip="skipCurrent"
         @toggle="toggle"
         @toggle-fullscreen="switchFullscreen"
@@ -2965,12 +3187,12 @@ onBeforeUnmount(() => {
       />
 
       <PlayerSkip
-        v-if="prompt === 'skip' && !osd.visible.value"
+        v-if="!room && prompt === 'skip' && !osd.visible.value"
         :label="skipLabel!"
         @skip="skipCurrent"
       />
       <PlayerUpNext
-        v-if="prompt === 'upNext' && upNext"
+        v-if="!room && prompt === 'upNext' && upNext"
         :code="episodeCode(upNext.season, upNext.episode)"
         :title="upNext.title"
         :still="upNext.still"
@@ -2978,6 +3200,14 @@ onBeforeUnmount(() => {
         :elapsed="upNextElapsed"
         @play="playNext('pointer')"
         @cancel="dismissNext(activationTrigger())"
+      />
+
+      <WatchTogetherControls
+        v-if="room && roomEntry && panel === 'room'"
+        :controller="room"
+        :entry="roomEntry"
+        @leave="exit"
+        @close="closePanel"
       />
 
       <PlayerTracks
@@ -3009,6 +3239,7 @@ onBeforeUnmount(() => {
         :season="season"
         :episode="episode"
         :torrent-id="torrentId"
+        :only-library-files="guestSession ? libraryFiles : undefined"
         @select="switchTo"
         @close="closePanelFromScreen"
       />
@@ -3188,6 +3419,16 @@ onBeforeUnmount(() => {
 .player__display-button:focus-visible {
   outline: 2px solid var(--color-focus);
   outline-offset: 2px;
+}
+
+.player__room-status {
+  position: absolute;
+  top: var(--safe-y);
+  left: 50%;
+  z-index: 4;
+  transform: translateX(-50%);
+  padding: var(--space-3);
+  background: var(--color-glass);
 }
 
 .player__video {

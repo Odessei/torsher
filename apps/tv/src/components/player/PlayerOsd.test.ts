@@ -68,6 +68,7 @@ it('shows the correct full-screen action only when the browser supports it', asy
   expect(await render()).not.toContain('aria-label="Full screen"')
   expect(await render({ canFullscreen: true })).toContain('aria-label="Full screen"')
   expect(await render({ canFullscreen: true, fullscreen: true })).toContain('aria-label="Exit full screen"')
+  expect(await render({ canFullscreen: true, showSettings: false })).not.toContain('aria-label="Full screen"')
 })
 
 it('shows Mbps, buffer and the labeled count of connected peers', async () => {

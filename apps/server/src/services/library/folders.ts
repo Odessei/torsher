@@ -5,10 +5,21 @@ import type { Library, LibraryFolder } from '../../db/schema.ts'
 import { constants } from 'node:fs'
 import { access, readdir, stat } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
-import { and, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm'
+import {
+  and,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  placeholder,
+  sql,
+} from 'drizzle-orm'
 import { config } from '../../config.ts'
 import { getDb } from '../../db/index.ts'
+import { prepareForDb } from '../../db/prepare.ts'
 import {
+  guestAccounts,
+  guestLibraries,
   libraries,
   libraryFolders,
   libraryHiddenProfiles,
@@ -20,6 +31,7 @@ import { getMediaFile, managedFolders } from './files.ts'
 import { isScanning, scanFolder } from './scan.ts'
 import { removeThumbs } from './thumbs.ts'
 import { unwatchFolder, watcherState, watchFolder } from './watch.ts'
+import { guestAccessibleLibraryIds } from '../guests/index.ts'
 import { titleAllowedCached } from '../profiles/access.ts'
 
 export class LibraryNotFoundError extends Error {
@@ -306,13 +318,17 @@ export async function removeFolder(folderId: string) {
   await removeThumbs(thumbs)
 }
 
-export function folderWithLibrary(folderId: string) {
-  return getDb()
+const libraryFolderById = prepareForDb(db =>
+  db
     .select({ folder: libraryFolders, library: libraries })
     .from(libraryFolders)
     .innerJoin(libraries, eq(libraries.id, libraryFolders.libraryId))
-    .where(eq(libraryFolders.id, folderId))
-    .get()
+    .where(eq(libraryFolders.id, placeholder('folderId')))
+    .prepare(),
+)
+
+export function folderWithLibrary(folderId: string) {
+  return libraryFolderById().get({ folderId })
 }
 
 /** Скан по кнопке «Сканировать» */
@@ -425,13 +441,18 @@ export function libraryFiles(
   return { items, total: Number(total) }
 }
 
-/** Библиотеки, скрытые от профиля на витрине; своя раскладка видна всем */
-export function hiddenLibraryIds(profileId: string) {
-  return getDb()
+const hiddenLibrariesByProfile = prepareForDb(db =>
+  db
     .select({ id: libraryHiddenProfiles.libraryId })
     .from(libraryHiddenProfiles)
-    .where(eq(libraryHiddenProfiles.profileId, profileId))
-    .all()
+    .where(eq(libraryHiddenProfiles.profileId, placeholder('profileId')))
+    .prepare(),
+)
+
+/** Библиотеки, скрытые от профиля на витрине; своя раскладка видна всем */
+export function hiddenLibraryIds(profileId: string) {
+  return hiddenLibrariesByProfile()
+    .all({ profileId })
     .map(row => row.id)
 }
 
@@ -460,14 +481,29 @@ export function unavailableTorrentFiles(profileId: string, torrentId: string) {
   return new Set(rows.map(row => row.index!))
 }
 
+export function libraryVisibleTo(profileId: string) {
+  return sql`not exists (
+    select 1 from ${libraryHiddenProfiles}
+    where ${libraryHiddenProfiles.libraryId} = ${libraryFolders.libraryId}
+      and ${libraryHiddenProfiles.profileId} = ${profileId}
+  ) and (
+    not exists (
+      select 1 from ${guestAccounts} where ${guestAccounts.profileId} = ${profileId}
+    ) or exists (
+      select 1 from ${guestAccounts}
+      inner join ${guestLibraries} on ${guestLibraries.accountId} = ${guestAccounts.id}
+      where ${guestAccounts.profileId} = ${profileId} and ${guestAccounts.active} = 1
+        and ${guestLibraries.libraryId} = ${libraryFolders.libraryId}
+    )
+  )`
+}
+
 /** Папки библиотек, которые профиль видит, с их библиотекой */
 export function visibleFolderLibraries(
   profileId: string,
   kind?: Library['kind'],
   libraryId?: string,
 ) {
-  const hidden = new Set(hiddenLibraryIds(profileId))
-
   return getDb()
     .select({ id: libraryFolders.id, libraryId: libraries.id })
     .from(libraryFolders)
@@ -476,10 +512,10 @@ export function visibleFolderLibraries(
       and(
         kind ? eq(libraries.kind, kind) : undefined,
         libraryId ? eq(libraries.id, libraryId) : undefined,
+        libraryVisibleTo(profileId),
       ),
     )
     .all()
-    .filter(row => !hidden.has(row.libraryId))
 }
 
 /** Папки библиотек, которые профиль видит, — фильтр для рядов витрины */
@@ -530,26 +566,30 @@ export async function browseFolders(path = '/') {
   }
 }
 
-/**
- * Файл библиотеки, которую от профиля зрителя скрыли, для него не существует.
- * Возрастной доступ проверяется по кэшу без сетевого запроса.
- */
+/** Общий фильтр доступности файла для одиночного просмотра и комнат. */
+export function libraryFileVisible(
+  libraryId: string,
+  titleId: string | null,
+  profileId: string,
+) {
+  const guestIds = guestAccessibleLibraryIds(profileId)
+  return (
+    (guestIds === null || guestIds.includes(libraryId))
+    && !hiddenLibraryIds(profileId).includes(libraryId)
+    && titleAllowedCached(profileId, titleId)
+  )
+}
+
+/** Скрытый файл библиотеки недоступен. Допуск по возрасту берём из кэша. */
 export function playableMediaFile(id: string, profileId: string) {
   const found = getMediaFile(id)
-
-  if (
-    found
-    && profileId
-    && (hiddenLibraryIds(profileId).includes(found.folder.libraryId)
-      || !titleAllowedCached(
-        profileId,
-        folderWithLibrary(found.file.folderId)?.library.kind === 'home'
-          ? null
-          : found.file.titleId,
-      ))
-  ) {
+  if (!found || !profileId)
+    return found
+  const titleId
+    = folderWithLibrary(found.file.folderId)?.library.kind === 'home'
+      ? null
+      : found.file.titleId
+  if (!libraryFileVisible(found.folder.libraryId, titleId, profileId))
     return undefined
-  }
-
   return found
 }

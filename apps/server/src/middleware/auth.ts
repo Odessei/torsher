@@ -1,3 +1,4 @@
+import { getSession } from '../services/media/sessions.ts'
 import {
   logCrossSite,
   logDeviceTokenRejected,
@@ -10,6 +11,7 @@ import {
   config,
   DEVICE_TOKEN_COOKIE,
   deviceCookieOptions,
+  GUEST_TOKEN_COOKIE,
   PROFILE_COOKIE,
 } from '../config.ts'
 import {
@@ -18,10 +20,11 @@ import {
   markStreaming,
   touchDevice,
 } from '../services/devices/index.ts'
+import { currentGuestSession, requireGuest } from '../services/guests/auth.ts'
 import {
   canInviteProfile,
   defaultProfile,
-  getProfile,
+  getHouseholdProfile,
 } from '../services/profiles/index.ts'
 import { needsSetup } from '../services/users/index.ts'
 import { verifySession } from '../services/users/session.ts'
@@ -44,11 +47,16 @@ declare module 'fastify' {
     profileSelected: boolean
     /** Пропущен без входа: аккаунта ещё не было (`requireOwnerOrFirstRun`) */
     firstRun?: boolean
+    guestStreamId?: string
+    roomStreamId?: string
   }
 
   interface FastifyContextConfig {
     /** Роут витрины в плагине панели: пускает и токен устройства */
     viewer?: boolean
+    /** Explicitly reviewed native guest route. */
+    guest?: boolean
+    roomStream?: boolean
     /** Роут витрины открыт устройству без профиля: список и выбор профиля */
     allowNoProfile?: boolean
   }
@@ -117,7 +125,7 @@ function unauthorized(reply: FastifyReply) {
 
 /** Владелец по access-cookie; токен отозванной сессии (сменился пароль или имя пользователя) не проходит */
 function ownerIdOf(request: FastifyRequest) {
-  if (isGuestRequest(request))
+  if (isGuestRequest(request) || request.cookies[GUEST_TOKEN_COOKIE])
     return undefined
 
   const token = request.cookies[ACCESS_TOKEN_COOKIE] ?? ''
@@ -142,7 +150,7 @@ function setProfile(
   selectedId: string | null | undefined,
   isDevice = false,
 ) {
-  const selected = selectedId ? getProfile(selectedId) : undefined
+  const selected = selectedId ? getHouseholdProfile(selectedId) : undefined
 
   request.profileSelected = !!selected
 
@@ -181,7 +189,18 @@ export function viewerStillOnProfile(
   request: FastifyRequest,
   expectedProfileId: string,
 ) {
-  if (request.profileId !== expectedProfileId || !getProfile(expectedProfileId))
+  if (request.profileId !== expectedProfileId)
+    return false
+
+  if (request.guest) {
+    const current = currentGuestSession(request.guest.sessionId)
+    return (
+      current?.profileId === expectedProfileId
+      && current.version === request.guest.version
+    )
+  }
+
+  if (!getHouseholdProfile(expectedProfileId))
     return false
 
   if (request.deviceId) {
@@ -194,7 +213,7 @@ export function viewerStillOnProfile(
         && canInviteProfile(expectedProfileId)
       )
     }
-    const selected = device.profileId && getProfile(device.profileId)
+    const selected = device.profileId && getHouseholdProfile(device.profileId)
     if (selected)
       return selected.id === expectedProfileId
     const fallback = defaultProfile()
@@ -269,12 +288,30 @@ export async function requireViewer(
   request: FastifyRequest,
   reply: FastifyReply,
 ) {
+  if (request.cookies[GUEST_TOKEN_COOKIE]) {
+    if (
+      !request.routeOptions.config.guest
+      || request.cookies[DEVICE_TOKEN_COOKIE]
+      || request.cookies[ACCESS_TOKEN_COOKIE]
+    ) {
+      return unauthorized(reply)
+    }
+    await requireGuest(request, reply)
+    if (reply.sent || !request.guest)
+      return reply
+    request.userId = ''
+    request.deviceId = null
+    request.profileId = request.guest.profileId
+    request.profileSelected = true
+    return
+  }
+
   const token = request.cookies[DEVICE_TOKEN_COOKIE]
 
   if (token) {
     const device = deviceByToken(token)
 
-    if (device?.purpose === 'jellyfin') {
+    if (device && device.purpose !== 'viewer') {
       logDeviceTokenRejected(request, 'device_cookie', 'purpose', device)
       return unauthorized(reply)
     }
@@ -335,16 +372,18 @@ export function requireByRoute(request: FastifyRequest, reply: FastifyReply) {
  * владельца — всегда, устройство — только с профилем без возрастного порога.
  */
 export function canManageLibrary(request: FastifyRequest) {
-  if (request.guestProfileId)
+  if (request.guestProfileId || request.guest)
     return false
   if (request.userId)
     return true
 
-  return getProfile(request.profileId)?.ageLimit === null
+  return getHouseholdProfile(request.profileId)?.ageLimit === null
 }
 
 /** Подпись токена потока: устройство или владелец */
 export function streamSubjectOf(request: FastifyRequest) {
+  if (request.guest)
+    return `guest:${request.guest.sessionId}`
   return request.deviceId
     ? `${DEVICE_SUBJECT_PREFIX}${request.deviceId}`
     : request.userId
@@ -360,6 +399,75 @@ export async function requireStream(
   reply: FastifyReply,
 ) {
   const { token } = request.query as { token?: string }
+
+  if (token && request.routeOptions.config.guest) {
+    let verified: ReturnType<typeof verifyTokenFor> | undefined
+    try {
+      verified = verifyTokenFor(token, 'guest_stream')
+    }
+    catch {}
+    if (verified) {
+      const guest = currentGuestSession(verified.userId)
+      if (
+        !guest
+        || guest.kind === 'jellyfin'
+        || !verified.profileId
+        || verified.sessionVersion !== guest.version
+      ) {
+        return unauthorized(reply)
+      }
+      request.guest = guest
+      request.guestStreamId = verified.profileId
+      request.userId = ''
+      request.deviceId = null
+      request.profileId = guest.profileId
+      request.profileSelected = true
+      return
+    }
+  }
+  if (token && request.routeOptions.config.roomStream) {
+    let verified: ReturnType<typeof verifyTokenFor> | undefined
+    try {
+      verified = verifyTokenFor(token, 'room_stream')
+    }
+    catch {}
+    if (verified) {
+      const session
+        = verified.profileId && getSession(verified.profileId, verified.userId)
+      const library = session && session.library
+      if (
+        !session
+        || !library
+        || !library.roomFile?.current()
+        || !library.roomProfileId
+        || request.cookies[GUEST_TOKEN_COOKIE]
+      ) {
+        return unauthorized(reply)
+      }
+      if (verified.userId.startsWith(DEVICE_SUBJECT_PREFIX)) {
+        const device = getDevice(
+          verified.userId.slice(DEVICE_SUBJECT_PREFIX.length),
+        )
+        if (device?.purpose !== 'viewer')
+          return unauthorized(reply)
+        asDevice(request, device)
+        markStreaming(device.id)
+      }
+      else {
+        const selected = request.cookies[PROFILE_COOKIE]
+        if (selected && selected !== library.roomProfileId)
+          return unauthorized(reply)
+        request.userId = verified.userId
+        request.profileId = library.roomProfileId
+        request.profileSelected = true
+      }
+      request.roomStreamId = session.id
+      return
+    }
+  }
+
+  if (token && request.cookies[GUEST_TOKEN_COOKIE])
+    return unauthorized(reply)
 
   if (!token) {
     await requireViewer(request, reply)
@@ -408,7 +516,7 @@ export async function requireStream(
         const verified = verifySession(token, 'stream')
         if (
           !verified.profileId
-          || !getProfile(verified.profileId)
+          || !getHouseholdProfile(verified.profileId)
           || (request.cookies[PROFILE_COOKIE]
             && request.cookies[PROFILE_COOKIE] !== verified.profileId)
         ) {

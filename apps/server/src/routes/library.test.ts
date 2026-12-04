@@ -31,9 +31,13 @@ import { ACCESS_TOKEN_COOKIE, config, DEVICE_TOKEN_COOKIE } from '../config.ts'
 import { getDb, migrateDb } from '../db/index.ts'
 import {
   devices,
+  guestAccounts,
+  guestMediaRequests,
+  guestRequestRuns,
   mediaFiles,
   metaCache,
   profiles,
+  titleAliases,
   torrents,
   users,
 } from '../db/schema.ts'
@@ -44,6 +48,8 @@ import {
   getMediaFile,
   syncLibrary,
 } from '../services/library/index.ts'
+import { managedFolder } from '../services/library/files.ts'
+import { forgetLibraryPasses } from '../services/library/linker.ts'
 import { linkDeps } from '../services/library/link.ts'
 import { installLogger } from '../services/logs/index.ts'
 import { signToken } from '../utils/token.ts'
@@ -326,6 +332,98 @@ describe('связыватель', () => {
     // Повторный проход ничего не дублирует
     await syncLibrary()
     expect(rows()).toHaveLength(1)
+  })
+
+  it('retains the approved placement boundary of a completed guest full pack after a rescan', async () => {
+    const db = getDb()
+    const titleId = 'tmdb:tv:1396'
+    const torrent = await seed(
+      'Example Show S01-S02',
+      [
+        { path: 'Example.Show.S01E01.mkv', size: 4000 },
+        { path: 'Example.Show.S02E01.mkv', size: 4000 },
+      ],
+      { titleId, fullDownload: true, selectedFiles: [0] },
+    )
+    const folder = managedFolder()
+    const profile = db
+      .insert(profiles)
+      .values({ name: 'Guest pack profile', color: 'rose' })
+      .returning()
+      .get()
+    const guest = db
+      .insert(guestAccounts)
+      .values({
+        username: 'Guest pack',
+        usernameKey: 'guest pack',
+        passwordHash: 'fixture',
+        profileId: profile.id,
+        createdAt: new Date(),
+      })
+      .returning()
+      .get()
+    const request = db
+      .insert(guestMediaRequests)
+      .values({
+        accountId: guest.id,
+        titleId,
+        title: 'Example Show',
+        season: 1,
+        episodes: [1],
+        state: 'approved',
+        createdAt: new Date(),
+      })
+      .returning()
+      .get()
+    const run = db
+      .insert(guestRequestRuns)
+      .values({
+        id: randomUUID(),
+        managed: true,
+        titleId,
+        season: 1,
+        requestId: request.id,
+        torrentId: torrent.id,
+        infoHash: torrent.infoHash,
+        files: [0],
+        maxBytes: 8000,
+        folderId: folder.id,
+        folderPath: folder.path,
+        state: 'running',
+      })
+      .returning()
+      .get()
+
+    progress = [4000, 4000]
+    selected = [0, 1] // The engine needs the whole package, the owner chose only file 0.
+    try {
+      await syncLibrary()
+      expect(rows().map(row => [row.fileIndex, row.linkMode])).toEqual([
+        [0, 'hardlink'],
+      ])
+      db.update(guestRequestRuns)
+        .set({ state: 'finished' })
+        .where(eq(guestRequestRuns.id, run.id))
+        .run()
+      forgetLibraryPasses()
+      await syncLibrary()
+      expect(rows().map(row => row.fileIndex)).toEqual([0])
+
+      db.update(torrents)
+        .set({ selectedFiles: [0, 1] })
+        .where(eq(torrents.id, torrent.id))
+        .run()
+      await syncLibrary()
+      expect(
+        rows()
+          .map(row => row.fileIndex)
+          .sort(),
+      ).toEqual([0, 1])
+    }
+    finally {
+      db.delete(guestAccounts).where(eq(guestAccounts.id, guest.id)).run()
+      db.delete(profiles).where(eq(profiles.id, profile.id)).run()
+    }
   })
 
   it('недокачанный файл и раздача без тайтла в библиотеку не попадают', async () => {
@@ -1583,6 +1681,253 @@ describe('распознавание раздач, добавленных в п�
         matchStatus: 'ignored',
       }),
     ])
+  })
+})
+
+describe('наследование тайтла сезонного пака', () => {
+  const name = 'Example.Show.S02.1080p-DEMO'
+  const titleId = 'tmdb:tv:1396'
+
+  beforeEach(() => {
+    getDb().delete(titleAliases).run()
+  })
+
+  function episode(number: number, separator = '') {
+    return {
+      path: `Example.Show.S02${separator}E${String(number).padStart(2, '0')}.mkv`,
+      size: 4000,
+    }
+  }
+
+  function pack(files: Array<{ path: string, size: number }>) {
+    return seed(name, files, {
+      infoHash: randomUUID().replaceAll('-', '').padEnd(40, '0'),
+      origin: 'manual',
+      inEngine: false,
+      selectedFiles: [files.length - 1],
+    })
+  }
+
+  async function confirm(torrent: Torrent, id: string | null = titleId) {
+    const response = await app.inject({
+      method: 'PUT',
+      url: `/api/torrents/${torrent.id}/title`,
+      cookies: owner,
+      payload: { titleId: id },
+    })
+
+    expect(response.statusCode).toBe(200)
+  }
+
+  it.each(['', '.'])(
+    'новый эпизод наследует привязку без каталога (разделитель %j)',
+    async (separator) => {
+      const { queueRecognition } = await import('../services/library/index.ts')
+      const existing = [episode(1, separator), episode(2, separator)]
+      const previous = await pack(existing)
+      await confirm(previous)
+      await syncLibrary()
+      fetchMock.mockClear()
+
+      const next = await seed(name, [...existing, episode(3, separator)], {
+        origin: 'manual',
+        selectedFiles: [2],
+      })
+      progress = [0, 0, 4000]
+      selected = [2]
+      await queueRecognition(next.id)
+
+      expect(torrentRow(next.id)).toMatchObject({
+        titleId,
+        matchStatus: 'matched',
+        selectedFiles: [2],
+      })
+      expect(
+        fetchMock.mock.calls.some(
+          ([input]) => new URL(String(input)).hostname === 'api.themoviedb.org',
+        ),
+      ).toBe(false)
+
+      await syncLibrary()
+      expect(rows()).toEqual([
+        expect.objectContaining({
+          titleId,
+          torrentId: next.id,
+          season: 2,
+          episode: 3,
+        }),
+      ])
+    },
+  )
+
+  it.each([
+    {
+      label: 'другой размер видео',
+      files: [{ ...episode(1), size: 6000 }, episode(2)],
+    },
+    {
+      label: 'субтитры',
+      files: [episode(1), { path: 'Example.Show.S02E02.srt', size: 300 }],
+    },
+    {
+      label: 'дубликат эпизода',
+      files: [
+        episode(1),
+        { ...episode(1), path: 'Example.Show.S02E01.alt.mkv' },
+      ],
+    },
+    {
+      label: 'диапазон эпизодов',
+      files: [
+        episode(1),
+        { ...episode(2), path: 'Example.Show.S02E02-E03.mkv' },
+      ],
+    },
+    {
+      label: 'другой сезон',
+      files: [episode(1), { ...episode(2), path: 'Example.Show.S03E02.mkv' }],
+    },
+    ...[
+      'S02E02-S03E01',
+      'S02E02+E03',
+      'S02E02.S02E03',
+      'S02E02 - 03',
+      'S02E02 & 03',
+      'S02E02 ~ 03',
+    ].map(marker => ({
+      label: marker,
+      files: [
+        episode(1),
+        { ...episode(2), path: `Example.Show.${marker}.mkv` },
+      ],
+    })),
+  ])(
+    'имя пака и $label не заменяют подтверждение состава',
+    async ({ files }) => {
+      const { queueRecognition } = await import('../services/library/index.ts')
+      const previous = await pack([episode(1)])
+      await confirm(previous)
+      await syncLibrary()
+      fetchMock.mockClear()
+
+      const next = await pack(files)
+      await queueRecognition(next.id)
+
+      // При отсутствии общей истории остаётся обычный поиск по каталогу.
+      expect(torrentRow(next.id)).toMatchObject({
+        titleId,
+        matchStatus: 'matched',
+      })
+      expect(
+        fetchMock.mock.calls.some(
+          ([input]) => new URL(String(input)).pathname === '/3/search/multi',
+        ),
+      ).toBe(true)
+    },
+  )
+
+  it.each([null, 'tmdb:tv:2'])(
+    'не наследует привязку при исключении или конфликтующем тайтле %s',
+    async (otherTitle) => {
+      const { queueRecognition } = await import('../services/library/index.ts')
+      const previous = await pack([episode(1)])
+      await confirm(previous)
+
+      const conflicting = await pack([episode(1), episode(2)])
+      await confirm(conflicting, otherTitle)
+
+      searchResults['example show'] = [
+        {
+          id: 1396,
+          media_type: 'tv',
+          name: 'Example Show',
+          first_air_date: '2008-01-20',
+        },
+      ]
+
+      const next = await pack([episode(1), episode(2)])
+      await queueRecognition(next.id)
+
+      expect(torrentRow(next.id)).toMatchObject({
+        titleId: null,
+        matchStatus: 'unmatched',
+      })
+    },
+  )
+
+  it('ручная отметка с чужим тайтлом не становится подтверждением', async () => {
+    const { queueRecognition } = await import('../services/library/index.ts')
+    const previous = await pack([episode(1), episode(2)])
+    await confirm(previous)
+    getDb()
+      .update(torrents)
+      .set({ titleId: 'tmdb:tv:2' })
+      .where(eq(torrents.id, previous.id))
+      .run()
+
+    const next = await pack([episode(1), episode(2), episode(3)])
+    await queueRecognition(next.id)
+
+    expect(torrentRow(next.id)).toMatchObject({
+      titleId: null,
+      matchStatus: 'unmatched',
+    })
+  })
+
+  it('при смене тайтла прежнее ручное решение перестаёт быть подтверждением', async () => {
+    const { linkTitle } = await import('../services/torrents/index.ts')
+    const previous = await pack([episode(1), episode(2)])
+    await confirm(previous)
+
+    const same = linkTitle(torrentRow(previous.id)!, titleId)
+    expect(same.matchStatus).toBe('user')
+
+    // Действие могло сохранить исходный снимок до ручного подтверждения.
+    const changed = linkTitle(previous, 'tmdb:tv:2')
+    expect(changed).toMatchObject({ titleId: 'tmdb:tv:2', matchStatus: null })
+  })
+
+  it('ручной выбор тайтла сохраняется, если каталог ещё отвечает', async () => {
+    const { queueRecognition } = await import('../services/library/index.ts')
+    const next = await pack([episode(1), episode(2)])
+    searchResults['example show'] = [
+      {
+        id: 1396,
+        media_type: 'tv',
+        name: 'Example Show',
+        first_air_date: '2008-01-20',
+      },
+    ]
+    const entered = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    const originalFetch = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation(async (input, init) => {
+      if (new URL(String(input)).pathname === '/3/search/multi') {
+        entered.resolve()
+        await release.promise
+      }
+      return originalFetch(input, init)
+    })
+
+    const recognition = queueRecognition(next.id)
+    try {
+      expect(
+        await Promise.race([
+          entered.promise.then(() => true),
+          recognition.then(() => false),
+        ]),
+      ).toBe(true)
+      await confirm(next, 'tmdb:tv:2')
+    }
+    finally {
+      release.resolve()
+      await recognition
+    }
+
+    expect(torrentRow(next.id)).toMatchObject({
+      titleId: 'tmdb:tv:2',
+      matchStatus: 'user',
+    })
   })
 })
 

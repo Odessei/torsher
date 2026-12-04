@@ -137,6 +137,28 @@ Traffic between your devices is encrypted by the VPN, so plain HTTP inside it is
 
 Tailscale can also serve Torsher over HTTPS with `tailscale serve` (not verified). That makes Tailscale a reverse proxy in front of Torsher: [set TRUST_PROXY](#set-trust-proxy) for it.
 
+### Invite someone through your VPN
+
+Grant the guest network access to your Torsher host using your VPN's sharing or access controls. In the control panel, create an invitation with the VPN address that the guest can reach. The guest joins the VPN before opening the invitation and signs in with the account created in the showcase. A TV needs its own route to that address, for example through a router connected to the VPN.
+
+The showcase, the control panel and their API stay inside the private network. You can use the server's VPN address without a public domain or router port forwarding. See [Guests and requests](/docs/panel/profiles-devices#guests-and-requests) and [Connect a guest TV](/docs/tv/connect#connect-a-guest-tv).
+
+An application account and a network route serve different purposes. The owner still signs in to the panel on the private address. If you expose a public showcase separately, keeping the panel and its administrative API reachable only on the private address requires rules in your reverse proxy or firewall. Keep the backend port private and allow the showcase's required endpoints on its public address.
+
+## Watch Together
+
+Every viewer needs to open the browser showcase on the same server through the LAN, a private VPN or the HTTPS proxy. For a VPN, connect to it before opening the showcase address. For an HTTPS proxy, use a certificate trusted by the viewer's browser. A room code only identifies the room.
+
+The proxy forwards short room commands and a Server-Sent Events stream. Keep the stream unbuffered and uncached. Its response is `text/event-stream` with `Cache-Control: no-store, no-transform`. Torsher sends a heartbeat every five seconds.
+
+- **Caddy.** Use the usual `reverse_proxy` configuration above. [Caddy flushes SSE immediately](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#streaming).
+- **Traefik.** Use the usual router and service above. Keep the streaming response outside any custom [buffering or transformation middleware](https://doc.traefik.io/traefik/v3.3/routing/services/#response-forwarding).
+- **Nginx and Nginx Proxy Manager.** The standard proxy host uses the app's `X-Accel-Buffering: no` header. If a custom location ignores the header or overrides the timeout, set `proxy_buffering off;` and `proxy_read_timeout 60s;` for the room event stream at `/api/watch-together/.../events`. [Nginx proxy module](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_buffering).
+
+Confirm that the invited viewer can join, gets updates while the room is idle, and receives a pause promptly. If commands arrive in batches or the room keeps reconnecting, check response buffering, compression and read timeouts. Also check that each viewer can play the source on their own. The server sends a separate stream per device and allows one guest video transcode at a time. Leave enough upload bandwidth for all streams.
+
+For through-the-Internet playback use the direct HTTPS proxy or a private route. Cloudflare applies separate [video delivery rules](https://developers.cloudflare.com/fundamentals/reference/policies-compliances/delivering-videos-with-cloudflare/) to public CDN and Tunnel hostnames.
+
 ## Check
 
 - `https://torsher.example.com/api/health` (or the VPN address) answers from a device outside your home network, for example a phone on mobile data.

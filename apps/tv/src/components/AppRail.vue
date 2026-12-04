@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { roomSupported } from '../lib/watchTogether.ts'
 import type { IconName } from './AppIcon.vue'
 import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -19,6 +20,9 @@ export type RailItemId
     | 'catalog'
     | 'mine'
     | 'library'
+    | 'guestDevices'
+    | 'guestRequests'
+    | 'watchTogether'
     | 'settings'
     | 'about'
 
@@ -59,16 +63,47 @@ const main = computed<RailItem[]>(() => [
   },
 ])
 
-// Внизу, под профилем: настройки этого устройства и «О программе»
-const bottom = computed<RailItem[]>(() => [
-  {
-    id: 'settings',
-    icon: 'settings',
-    label: t('nav.settings'),
-    path: '/settings',
-  },
-  { id: 'about', icon: 'about', label: t('common.about'), path: '/about' },
-])
+// Внизу — действия аккаунта и сведения о витрине
+const bottom = computed<RailItem[]>(() => {
+  const actions: RailItem[] = session.guest
+    ? [
+        {
+          id: 'guestRequests',
+          icon: 'mine',
+          label: t('guest.myRequests'),
+          path: '/guest/requests',
+        },
+        {
+          id: 'guestDevices',
+          icon: 'settings',
+          label: t('panel.people.devices.group'),
+          path: '/guest/devices',
+        },
+      ]
+    : [
+        {
+          id: 'settings',
+          icon: 'settings',
+          label: t('nav.settings'),
+          path: '/settings',
+        },
+      ]
+
+  return [
+    ...actions,
+    ...(roomSupported()
+      ? [
+          {
+            id: 'watchTogether' as const,
+            icon: 'play' as const,
+            label: t('watchTogether.join'),
+            path: '/watch-together',
+          },
+        ]
+      : []),
+    { id: 'about', icon: 'about', label: t('common.about'), path: '/about' },
+  ]
+})
 
 const phoneTabIds: RailItemId[] = ['home', 'catalog', 'search', 'mine']
 const phoneTabs = computed(() =>
@@ -245,7 +280,7 @@ onBeforeUnmount(stopFocus)
       <div class="rail__spacer" />
       <!-- «Сменить профиль»: аватар и имя зрителя, OK — экран выбора -->
       <button
-        v-if="session.profile"
+        v-if="session.profile && !session.guest"
         v-focusable
         class="rail__item"
         type="button"

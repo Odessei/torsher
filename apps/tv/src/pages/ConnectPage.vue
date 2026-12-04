@@ -25,6 +25,7 @@ const route = useRoute()
 const router = useRouter()
 
 const isTv = platform === 'tv'
+const guestEnabled = !__DEMO__
 const address = panelAddress(window.location)
 const guest = ref(false)
 const guestBrowser = computed(() => guest.value && !isTv)
@@ -106,6 +107,18 @@ const qr = computed(() => {
               v-focusable
               :label="t('connect.owner')"
               @click="signInAsOwner"
+            />
+            <ActionButton
+              v-if="guestEnabled"
+              v-focusable
+              :label="t(isTv ? 'guest.guestTvSetup' : 'guest.signIn')"
+              @click="
+                router.push(
+                  isTv
+                    ? '/guest/pair'
+                    : { path: '/guest/login', query: route.query },
+                )
+              "
             />
             <ActionButton
               v-if="isTv && canReturnToShell"
