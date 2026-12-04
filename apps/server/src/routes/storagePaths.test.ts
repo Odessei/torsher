@@ -249,9 +249,12 @@ describe('пути хранения', () => {
       moveBytes: 0,
     })
     expect((await check('downloads', 'relative')).problem).toBe('not_absolute')
-    expect((await check('downloads', join(root, 'library', 'x'))).problem).toBe(
-      'overlaps_other',
-    )
+    expect(await check('downloads', join(root, 'library', 'x'))).toMatchObject({
+      problem: 'overlaps_other',
+      total: 0,
+      free: 0,
+      writable: false,
+    })
     expect((await check('library', join(root, 'torrents'))).problem).toBe(
       'overlaps_other',
     )
