@@ -1,5 +1,5 @@
 import type { BackupSettings } from './settings.ts'
-import { mkdir, realpath, stat } from 'node:fs/promises'
+import { mkdir, stat } from 'node:fs/promises'
 import { isAbsolute, resolve } from 'node:path'
 import { canWrite } from '../setup/storage.ts'
 import { realPathOf } from '../storage/folders.ts'
@@ -95,10 +95,7 @@ export async function backupDirProblem(
   if (!info.isDirectory())
     return 'not_directory'
 
-  const canonical = await realpath(target).catch(() => undefined)
-  if (!canonical)
-    return 'denied'
-
+  const canonical = await realPathOf(target)
   const canonicalStorage = await Promise.all(storagePaths.map(realPathOf))
   if (canonicalStorage.some(item => overlaps(canonical, item)))
     return 'overlaps_storage'
