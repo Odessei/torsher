@@ -7,6 +7,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -354,7 +355,22 @@ describe('настройки', () => {
       payload: { path: inside },
     })
 
-    expect(check.json()).toMatchObject({ problem: 'overlaps_storage' })
+    expect(check.json()).toMatchObject({
+      problem: 'overlaps_storage',
+      free: 0,
+      total: 0,
+      sameVolumeAsDatabase: false,
+    })
+
+    const alias = join(dataDir, 'backup-alias')
+    symlinkSync(inside, alias, 'junction')
+    const aliasCheck = await app.inject({
+      method: 'POST',
+      url: '/api/backups/check',
+      cookies: owner,
+      payload: { path: alias },
+    })
+    expect(aliasCheck.json()).toMatchObject({ problem: 'overlaps_storage', total: 0 })
   })
 
   it('свой каталог, затем снова по умолчанию', async () => {

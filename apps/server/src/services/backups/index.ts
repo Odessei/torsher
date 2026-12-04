@@ -90,9 +90,7 @@ export async function checkBackupDir(path: string) {
 export async function inspectBackupDir(path: string) {
   const problem = await checkBackupDir(path)
   const target = isAbsolute(path) ? resolve(path) : path
-  const readable
-    = problem === null || problem === 'denied' || problem === 'overlaps_storage'
-  const [disk, sameAsDatabase] = readable
+  const [disk, sameAsDatabase] = problem === null
     ? await Promise.all([
         diskUsage(target).catch(() => undefined),
         sameVolume(target, config.dataDir),
