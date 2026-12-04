@@ -6,7 +6,7 @@ import {
   signinGuest,
 } from '../services/guests/index.ts'
 import { findOwner } from '../services/users/index.ts'
-import { createRateLimiter } from '../utils/rateLimit.ts'
+import { createRateLimiter, ipRateLimit } from '../utils/rateLimit.ts'
 import { normalizeUsername } from '../utils/username.ts'
 import {
   authorizationFields,
@@ -65,7 +65,6 @@ import {
 import { fetchTmdbImage } from '../services/tmdb/index.ts'
 import { isWatched } from '../services/torrents/playback.ts'
 import { verifyOwnerCredentials } from '../services/users/credentials.ts'
-import { ipRateLimit } from '../utils/rateLimit.ts'
 
 const PLAYBACK_CONTEXT_LIMIT = 256
 const PLAYBACK_CONTEXT_IDLE_MS = 2 * 60 * 1000
