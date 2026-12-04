@@ -16,6 +16,8 @@ packages:
 
 overrides:
   '@mapbox/node-pre-gyp>tar': 8.1.2
+  cross-spawn@>=7.0.0 <7.1.1: 7.1.1
+  dompurify@<3.5.0: 3.5.0
   esbuild@<0.25.0: 0.25.12
   fast-uri@<3.1.9: 3.1.9
   fast-uri@>=4.0.0 <4.2.4: 4.2.4
@@ -23,9 +25,11 @@ overrides:
   glob@>=9.0.0 <14.0.7: 14.0.7
   katex@>=0.11.0 <0.18.2: 0.18.2
   minimatch@>=7.0.0 <11.0.1: 11.0.9
-  node-forge@<1.4.3: 1.4.3
+  node-forge@<1.4.4: 1.4.4
   serialize-javascript@<7.1.3: 7.1.3
+  terser@>=5.0.0 <5.51.3: 5.51.3
   tinypool@<2.1.2: 2.1.2
+  ws@>=8.0.0 <8.23.0: 8.23.0
   zod: ^4.6.7
 
 allowBuilds:
