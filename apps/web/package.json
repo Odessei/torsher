@@ -38,7 +38,7 @@
     "ufo": "^1.6.4",
     "vee-validate": "^4.15.1",
     "vue": "^3.5.44",
-    "vue-i18n": "^11.4.16",
+    "vue-i18n": "^11.4.19",
     "vue-router": "^5.4.0",
     "vue-sonner": "^2.0.9",
     "vuedraggable": "^4.1.0",
