@@ -47,8 +47,7 @@ export class StoragePathError extends Error {
   }
 }
 
-/** Ближайший существующий каталог: сам путь или родитель, где его создадут */
-export async function existingDir(path: string) {
+async function findDirectory(path: string) {
   let current = path
 
   for (;;) {
@@ -56,16 +55,24 @@ export async function existingDir(path: string) {
       (err: NodeJS.ErrnoException) => err,
     )
 
-    if (!(found instanceof Error))
-      return found.isDirectory() ? current : null
+    if (!(found instanceof Error)) {
+      return found.isDirectory()
+        ? { path: current, notDirectory: false }
+        : { path: null, notDirectory: true }
+    }
 
     const parent = dirname(current)
 
     if (found.code !== 'ENOENT' || parent === current)
-      return null
+      return { path: null, notDirectory: false }
 
     current = parent
   }
+}
+
+/** Ближайший существующий каталог: сам путь или родитель, где его создадут */
+export async function existingDir(path: string) {
+  return (await findDirectory(path)).path
 }
 
 // Права и ACL по `access` врут на сетевых и read-only томах, поэтому пишем
@@ -314,14 +321,11 @@ export async function checkStoragePath(
   if (problem)
     return empty
 
-  const existing = await existingDir(target)
-
+  const { path: existing, notDirectory } = await findDirectory(target)
   if (!existing) {
-    const found = await stat(target).catch(() => undefined)
-
     return {
       ...empty,
-      problem: found ? 'not_directory' : 'denied',
+      problem: notDirectory ? 'not_directory' : 'denied',
     }
   }
 

@@ -17,7 +17,7 @@ import FocusSection from '../FocusSection.vue'
 import PlayerTimeline from './PlayerTimeline.vue'
 import SignalBars from './SignalBars.vue'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   visible: boolean
   title: string
   /** «Сезон 2 · Серия 1 · Название», без тайтла из каталога — имя файла */
@@ -57,7 +57,7 @@ const props = defineProps<{
   roomLabel?: string
   transportLocked?: boolean
   showSettings?: boolean
-}>()
+}>(), { showSettings: true })
 
 const emit = defineEmits<{
   toggle: []
@@ -295,7 +295,7 @@ const peersText = computed(() => {
           />
           <!-- Настройки — значком в своём блоке у правого края: кнопки ряда
                сжимаются до него, но не наезжают -->
-          <template v-if="showSettings !== false" #end>
+          <template v-if="showSettings" #end>
             <ActionButton
               v-if="canFullscreen"
               v-focusable
