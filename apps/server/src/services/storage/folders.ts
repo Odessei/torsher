@@ -311,7 +311,7 @@ export async function checkStoragePath(
     linkMode: null,
   }
 
-  if (problem === 'not_absolute')
+  if (problem)
     return empty
 
   const existing = await existingDir(target)
@@ -321,30 +321,25 @@ export async function checkStoragePath(
 
     return {
       ...empty,
-      problem: problem ?? (found ? 'not_directory' : 'denied'),
+      problem: found ? 'not_directory' : 'denied',
     }
   }
 
-  // Пробный файл — только в разрешённой папке: в подключённые папки
-  // пользователя Torsher не пишет
   const [probe, disk, same] = await Promise.all([
-    problem
-      ? { writable: false, errorCode: 'unknown' as StorageErrno }
-      : probeWrite(existing),
+    probeWrite(existing),
     diskUsage(existing),
-    problem ? false : moveSharesSpace(kind, storagePath(kind), target),
+    moveSharesSpace(kind, storagePath(kind), target),
   ])
   const writable = probe.writable
   const pair
     = kind === 'downloads'
       ? [target, storagePath('library')]
       : [storagePath('downloads'), target]
-  const linkMode
-    = writable && !problem ? await probeLinkMode(pair[0]!, pair[1]!) : null
+  const linkMode = writable ? await probeLinkMode(pair[0]!, pair[1]!) : null
 
   return {
     path: target,
-    problem: problem ?? (writable ? null : 'denied'),
+    problem: writable ? null : 'denied',
     ...(!writable ? { errorCode: probe.errorCode } : {}),
     exists: existing === target,
     writable,

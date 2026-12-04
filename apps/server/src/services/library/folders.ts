@@ -4,7 +4,7 @@ import { assertMaintenancePolicyChange } from '../libraryMaintenance/admission.t
 import type { Library, LibraryFolder } from '../../db/schema.ts'
 import { constants } from 'node:fs'
 import { access, readdir, stat } from 'node:fs/promises'
-import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import {
   and,
   desc,
@@ -61,7 +61,10 @@ export class FolderPathError extends Error {
 }
 
 export function overlaps(a: string, b: string) {
-  return a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`)
+  const outside = (path: string) =>
+    isAbsolute(path) || path === '..' || path.startsWith(`..${sep}`)
+
+  return !outside(relative(a, b)) || !outside(relative(b, a))
 }
 
 /**
