@@ -67,6 +67,9 @@ export interface ApiClientOptions {
 const REFRESH_PATH = '/api/auth/refresh'
 const UNAUTHORIZED = 401
 const TIMEOUT_MS = 10_000
+// Поиск ждёт до 17 с для двух групп индексаторов, плюс запрос каталога.
+const TITLE_SOURCES_TIMEOUT_MS = 25_000
+const TITLE_SOURCES_PATH = /\/api\/titles\/[^/?#]+\/sources(?:\?|$)/
 const RETRY_DELAY_MS = 300
 // Повторяем только идемпотентные запросы: вход или изменение профиля
 // не должны уйти на сервер дважды
@@ -88,8 +91,8 @@ class HttpError extends Error {
 }
 
 class TimeoutError extends Error {
-  constructor() {
-    super(`Request timed out after ${TIMEOUT_MS} ms`)
+  constructor(timeoutMs: number) {
+    super(`Request timed out after ${timeoutMs} ms`)
     this.name = 'TimeoutError'
   }
 }
@@ -124,6 +127,9 @@ export function createApiClient(options: ApiClientOptions) {
     // Режим берём при старте запроса: к ответу окно `withErrorMode`, в
     // котором запрос начался, уже может закончиться
     const mode = options.getErrorMode()
+    const timeoutMs = TITLE_SOURCES_PATH.test(url)
+      ? TITLE_SOURCES_TIMEOUT_MS
+      : TIMEOUT_MS
     let captured: ApiRequestContext | undefined
     try {
       captured = options.getRequestContext?.(url, init)
@@ -188,6 +194,7 @@ export function createApiClient(options: ApiClientOptions) {
         const response = await send(
           url,
           correlated ? { ...init, headers: attemptHeaders } : init,
+          timeoutMs,
         )
         observe({
           outcome: response.ok ? 'accepted' : 'http_error',
@@ -286,7 +293,7 @@ async function sendWithRetry(
  * Chromium 68 нет, поэтому сигнал вызывающего кода и таймер отменяют
  * собственный контроллер попытки.
  */
-function send(url: string, init: RequestInit) {
+function send(url: string, init: RequestInit, timeoutMs = TIMEOUT_MS) {
   const controller = new AbortController()
   const outerSignal = init.signal
   let isTimedOut = false
@@ -301,7 +308,7 @@ function send(url: string, init: RequestInit) {
   const timer = setTimeout(() => {
     isTimedOut = true
     abort()
-  }, TIMEOUT_MS)
+  }, timeoutMs)
 
   return fetch(url, {
     ...init,
@@ -309,7 +316,7 @@ function send(url: string, init: RequestInit) {
     signal: controller.signal,
   })
     .catch((error: unknown) => {
-      throw isTimedOut ? new TimeoutError() : error
+      throw isTimedOut ? new TimeoutError(timeoutMs) : error
     })
     .finally(() => {
       clearTimeout(timer)

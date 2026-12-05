@@ -127,6 +127,47 @@ describe('searchReleases', () => {
     expect(outcome.releases.length).toBeGreaterThan(0)
   })
 
+  it('девять индексаторов получают первый запрос раньше повторных вариантов', async () => {
+    const indexers = Array.from({ length: 9 }, (_, i) =>
+      indexer(String(i), `source-${i}.indexer.example`))
+    const started: string[] = []
+    const pending = Promise.withResolvers<void>()
+
+    fetchMock.mockImplementation(async (input) => {
+      const { hostname } = new URL(String(input))
+      started.push(hostname)
+      if (/^source-[1-5]\./.test(hostname))
+        await pending.promise
+      return new Response('<rss><channel/></rss>')
+    })
+
+    const result = searchReleases(
+      {
+        identity,
+        aliases: [
+          ...aliases,
+          {
+            ...aliases[0]!,
+            value: 'Тихая гавань',
+            normalized: 'тихаягавань',
+            lang: 'ru',
+          },
+        ],
+      },
+      indexers,
+    )
+    try {
+      await vi.waitFor(() => expect(started.length).toBeGreaterThanOrEqual(9))
+      expect(new Set(started.slice(0, 9)).size).toBe(9)
+    }
+    finally {
+      pending.resolve()
+      await result
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(18)
+    expect((await result).failed).toEqual([])
+  })
+
   it('индексатор без поиска текстом и по ID — unsupported', async () => {
     const mute = {
       ...indexer('mute', 'mute.indexer.example'),

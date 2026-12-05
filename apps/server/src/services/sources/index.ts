@@ -14,13 +14,19 @@ import {
 import { createRateLimiter } from '../../utils/rateLimit.ts'
 import { listSearchableIndexers } from '../indexers/index.ts'
 import { getTitleIdentity } from '../tmdb/index.ts'
+import { SOURCE_TIMEOUT_MS } from '../torznab/client.ts'
 import { normalizeTitle } from '@torsher/release-parser'
 import { queryCombos, syncTitleAliases } from './aliases.ts'
 import { cachedSearch, peekSearch, SEARCH_TTL_MS } from './cache.ts'
 import { resolveSourcePreset } from './profile.ts'
 import { coversEpisode, rankReleases, RESOLUTION_RANK } from './rank.ts'
 import { knownResolutions } from './resolution.ts'
-import { asViewerSearch, searchReleases, searchRequestsFor } from './search.ts'
+import {
+  asViewerSearch,
+  SEARCH_CONCURRENCY,
+  searchReleases,
+  searchRequestsFor,
+} from './search.ts'
 import { lastTitleProgress, lastVoiceOfSeason } from './progress.ts'
 import { getPinnedVoice } from './voices.ts'
 import { seasonReleases } from './seasonRelease.ts'
@@ -159,18 +165,23 @@ const pausedIndexerRetries = createRateLimiter({ limit: 1, windowMs: 60_000 })
 
 function planViewerSearch(refresh?: boolean) {
   const all = listSearchableIndexers()
-  const { available, locallyPaused } = availableForBackground(all)
+  const { available, locallyPaused, pausedUntil } = availableForBackground(all)
   const allowPausedRetries = refresh || available.length === 0
   const candidates = allowPausedRetries
     ? [...available, ...locallyPaused]
     : available
-  return { all, candidates, allowPausedRetries, locallyPaused }
+  return { all, candidates, allowPausedRetries, locallyPaused, pausedUntil }
 }
 
 /** Ручное обновление может раньше проверить индексатор на внутренней паузе. */
 async function viewerSearch(
   target: SearchTarget,
-  { all, candidates, allowPausedRetries }: ReturnType<typeof planViewerSearch>,
+  {
+    all,
+    candidates,
+    allowPausedRetries,
+    pausedUntil,
+  }: ReturnType<typeof planViewerSearch>,
   coveredIndexerIds?: Set<string>,
 ) {
   // Обычный резервный поиск уже планирует локальные пробы, включая очередь.
@@ -182,7 +193,14 @@ async function viewerSearch(
     }
   }
 
+  // Две очереди первых запросов покрывают до 12 источников при лимите 6.
+  // Для более крупных наборов сохраняем верхнюю границу ожидания.
+  const batches = Math.min(
+    2,
+    Math.ceil(candidates.length / SEARCH_CONCURRENCY),
+  )
   const outcome = await searchReleases(target, candidates, {
+    deadlineMs: batches * SOURCE_TIMEOUT_MS + 1000,
     seriesYearQuery: true,
     skipped: all.length - candidates.length,
     indexerPause,
@@ -197,7 +215,12 @@ async function viewerSearch(
 
   const skipped = all
     .filter(indexer => !candidates.includes(indexer))
-    .map(({ id, name }) => ({ id, name, kind: 'skipped' as const }))
+    .map(({ id, name }) => ({
+      id,
+      name,
+      kind: 'skipped' as const,
+      retryAt: pausedUntil.get(id),
+    }))
 
   return {
     ...outcome,

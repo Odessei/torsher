@@ -281,6 +281,20 @@ describe('таймаут и отмена', () => {
     expect(fetchMock).toHaveBeenCalledOnce()
   })
 
+  it('поиск раздач может дождаться второй группы источников', async () => {
+    vi.useFakeTimers()
+    const { api } = setup()
+    fetchMock.mockImplementation(async () => {
+      await new Promise(resolve => setTimeout(resolve, 17_000))
+      return json(200, { candidates: [] })
+    })
+
+    const result = api.titles.getTitleSources('tmdb:tv:101', { all: '1' })
+    await vi.advanceTimersByTimeAsync(17_000)
+    await expect(result).resolves.toEqual({ candidates: [] })
+    expect(fetchMock).toHaveBeenCalledOnce()
+  })
+
   it('отмена сигнала вызывающего кода отменяет запрос', async () => {
     fetchMock.mockImplementation(hangingFetch())
     const { api } = setup()

@@ -295,7 +295,11 @@ export function toSourcesResponse(
     },
     indexers: {
       total: sources.indexerCount,
-      failed: sources.failed.map(({ name, kind }) => ({ name, kind })),
+      failed: sources.failed.map(({ name, kind, retryAt }) => ({
+        name,
+        kind,
+        ...(retryAt && { retryAt: retryAt.toISOString() }),
+      })),
     },
   }
 }
