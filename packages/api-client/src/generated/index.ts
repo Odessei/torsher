@@ -356,7 +356,13 @@ export type DiagnosticEventInput =
       /** @pattern ^\d{1,4}(?:\.\d{1,4}){0,3}$ */
       browserVersion?: string;
       osFamily:
-        "webos" | "android" | "windows" | "macos" | "linux" | "ios" | "unknown";
+        | "webos"
+        | "android"
+        | "windows"
+        | "macos"
+        | "linux"
+        | "ios"
+        | "unknown";
       /** @pattern ^\d{1,4}(?:\.\d{1,4}){0,3}$ */
       osVersion?: string;
       deviceModel: "unsupported";
@@ -1165,7 +1171,12 @@ export type DiagnosticEventInput =
       everDisplayed?: boolean;
       autoNext?: boolean;
       trigger?:
-        "remote" | "pointer" | "countdown" | "ended" | "OSD_next" | "exit";
+        | "remote"
+        | "pointer"
+        | "countdown"
+        | "ended"
+        | "OSD_next"
+        | "exit";
     }
   | {
       /** @pattern ^[\w-]{8,80}:\d{1,12}$ */
@@ -1383,7 +1394,10 @@ export type DiagnosticEventInput =
       session?: string;
       event: "source.resolve" | "source.attempt" | "source.selected";
       branch:
-        "requested" | "known_torrent" | "follow_pick" | "ranked_candidate";
+        | "requested"
+        | "known_torrent"
+        | "follow_pick"
+        | "ranked_candidate";
       outcome:
         | "ready"
         | "resolving"
@@ -2332,7 +2346,10 @@ export interface DiagnosticAckInput {
   rejected: {
     eventId: string;
     code:
-      "disabled" | "level_filtered" | "invalid_event" | "journal_unavailable";
+      | "disabled"
+      | "level_filtered"
+      | "invalid_event"
+      | "journal_unavailable";
   }[];
   serverInstance: string;
   fileSinkState: "enabled" | "disabled";
@@ -3796,7 +3813,10 @@ export interface ContinueRowInput {
 }
 
 export type HomeRowInput =
-  ContinueRowInput | ReleasesRowInput | FilesRowInput | CatalogRowInput;
+  | ContinueRowInput
+  | ReleasesRowInput
+  | FilesRowInput
+  | CatalogRowInput;
 
 export interface HomeResponseInput {
   rows: HomeRowInput[];
@@ -4159,7 +4179,12 @@ export interface TorrentSettingsInput {
   bindInterfaceEnv: string | null;
   networkBinding: EngineNetworkBindingInput | null;
   pendingRestart: (
-    "peerPort" | "upnp" | "dht" | "pex" | "encryption" | "bindInterface"
+    | "peerPort"
+    | "upnp"
+    | "dht"
+    | "pex"
+    | "encryption"
+    | "bindInterface"
   )[];
   restartBlocked: "not_running" | "moving" | null;
   activeStreams: number;
@@ -12171,7 +12196,13 @@ export type DiagnosticEvent =
       /** @pattern ^\d{1,4}(?:\.\d{1,4}){0,3}$ */
       browserVersion?: string;
       osFamily:
-        "webos" | "android" | "windows" | "macos" | "linux" | "ios" | "unknown";
+        | "webos"
+        | "android"
+        | "windows"
+        | "macos"
+        | "linux"
+        | "ios"
+        | "unknown";
       /** @pattern ^\d{1,4}(?:\.\d{1,4}){0,3}$ */
       osVersion?: string;
       deviceModel: "unsupported";
@@ -12980,7 +13011,12 @@ export type DiagnosticEvent =
       everDisplayed?: boolean;
       autoNext?: boolean;
       trigger?:
-        "remote" | "pointer" | "countdown" | "ended" | "OSD_next" | "exit";
+        | "remote"
+        | "pointer"
+        | "countdown"
+        | "ended"
+        | "OSD_next"
+        | "exit";
     }
   | {
       /** @pattern ^[\w-]{8,80}:\d{1,12}$ */
@@ -13198,7 +13234,10 @@ export type DiagnosticEvent =
       session?: string;
       event: "source.resolve" | "source.attempt" | "source.selected";
       branch:
-        "requested" | "known_torrent" | "follow_pick" | "ranked_candidate";
+        | "requested"
+        | "known_torrent"
+        | "follow_pick"
+        | "ranked_candidate";
       outcome:
         | "ready"
         | "resolving"
@@ -14147,7 +14186,10 @@ export interface DiagnosticAck {
   rejected: {
     eventId: string;
     code:
-      "disabled" | "level_filtered" | "invalid_event" | "journal_unavailable";
+      | "disabled"
+      | "level_filtered"
+      | "invalid_event"
+      | "journal_unavailable";
   }[];
   serverInstance: string;
   fileSinkState: "enabled" | "disabled";
@@ -15971,7 +16013,12 @@ export interface TorrentSettings {
   bindInterfaceEnv: string | null;
   networkBinding: EngineNetworkBinding | null;
   pendingRestart: (
-    "peerPort" | "upnp" | "dht" | "pex" | "encryption" | "bindInterface"
+    | "peerPort"
+    | "upnp"
+    | "dht"
+    | "pex"
+    | "encryption"
+    | "bindInterface"
   )[];
   restartBlocked: "not_running" | "moving" | null;
   activeStreams: number;
@@ -23760,10 +23807,12 @@ export type MarkNotificationsReadError = MessageResponse;
 export type GetNotificationChannelsError = MessageResponse;
 
 export type CreateNotificationChannelError =
-  MessageResponse | NotificationChannelConfigError;
+  | MessageResponse
+  | NotificationChannelConfigError;
 
 export type UpdateNotificationChannelError =
-  MessageResponse | NotificationChannelConfigError;
+  | MessageResponse
+  | NotificationChannelConfigError;
 
 export type SetNotificationChannelEnabledError = MessageResponse;
 
@@ -23772,7 +23821,8 @@ export type DeleteNotificationChannelError = MessageResponse;
 export type TestNotificationChannelError = MessageResponse;
 
 export type TestNotificationChannelDraftError =
-  MessageResponse | NotificationChannelConfigError;
+  | MessageResponse
+  | NotificationChannelConfigError;
 
 export type FindTelegramChatsError = MessageResponse;
 
@@ -23801,18 +23851,24 @@ export type PostAuthRefreshError = MessageResponse;
 export type GetUsersMeError = MessageResponse;
 
 export type PutUsersMePasswordError =
-  MessageResponse | WrongPasswordResponse | TooManyAttemptsResponse;
+  | MessageResponse
+  | WrongPasswordResponse
+  | TooManyAttemptsResponse;
 
 export type PutUsersMeUsernameError =
-  MessageResponse | WrongPasswordResponse | TooManyAttemptsResponse;
+  | MessageResponse
+  | WrongPasswordResponse
+  | TooManyAttemptsResponse;
 
 export type GetGuestsError = MessageResponse | TooManyAttemptsResponse;
 
 export type PostGuestInvitationError =
-  MessageResponse | TooManyAttemptsResponse;
+  | MessageResponse
+  | TooManyAttemptsResponse;
 
 export type DeleteGuestInvitationError =
-  MessageResponse | TooManyAttemptsResponse;
+  | MessageResponse
+  | TooManyAttemptsResponse;
 
 export type PutGuestError = MessageResponse | TooManyAttemptsResponse;
 
@@ -23823,12 +23879,14 @@ export type ResetGuestError = MessageResponse | TooManyAttemptsResponse;
 export type GetGuestDevicesError = MessageResponse | TooManyAttemptsResponse;
 
 export type RevokeGuestSessionsError =
-  MessageResponse | TooManyAttemptsResponse;
+  | MessageResponse
+  | TooManyAttemptsResponse;
 
 export type DeleteGuestDeviceError = MessageResponse | TooManyAttemptsResponse;
 
 export type AcceptGuestInvitationError =
-  MessageResponse | TooManyAttemptsResponse;
+  | MessageResponse
+  | TooManyAttemptsResponse;
 
 export type AcceptGuestResetError = MessageResponse | TooManyAttemptsResponse;
 
@@ -23841,12 +23899,14 @@ export type SignoutGuestError = MessageResponse | TooManyAttemptsResponse;
 export type GetMyGuestDevicesError = MessageResponse | TooManyAttemptsResponse;
 
 export type DeleteMyGuestDeviceError =
-  MessageResponse | TooManyAttemptsResponse;
+  | MessageResponse
+  | TooManyAttemptsResponse;
 
 export type StartGuestPairingError = MessageResponse | TooManyAttemptsResponse;
 
 export type ConfirmGuestPairingError =
-  MessageResponse | TooManyAttemptsResponse;
+  | MessageResponse
+  | TooManyAttemptsResponse;
 
 export type ClaimGuestPairingError = MessageResponse | TooManyAttemptsResponse;
 
@@ -23889,7 +23949,9 @@ export type PostIndexerTestError = MessageResponse;
 export type GetTitleAddonSourcesError = MessageResponse | HttpAddonError;
 
 export type PostTitleAddonSourcePlayError =
-  MessageResponse | HttpAddonError | EngineUnavailableResponse;
+  | MessageResponse
+  | HttpAddonError
+  | EngineUnavailableResponse;
 
 export type GetHomeAddonRowsError = MessageResponse | HttpAddonError;
 
@@ -24055,7 +24117,9 @@ export type GetTitleSourcesError = MessageResponse;
 export type PutTitleVoiceError = MessageResponse;
 
 export type PostTitleWatchError =
-  MessageResponse | WatchErrorResponse | EngineUnavailableResponse;
+  | MessageResponse
+  | WatchErrorResponse
+  | EngineUnavailableResponse;
 
 export type GetTitleProgressError = MessageResponse | MinePersonalError;
 
@@ -24080,10 +24144,13 @@ export type PostTitleDownloadError =
   | InsufficientStorageResponse;
 
 export type DeleteTitleDownloadError =
-  MessageResponse | EngineUnavailableResponse;
+  | MessageResponse
+  | EngineUnavailableResponse;
 
 export type PostTitleKeepError =
-  MessageResponse | EngineUnavailableResponse | InsufficientStorageResponse;
+  | MessageResponse
+  | EngineUnavailableResponse
+  | InsufficientStorageResponse;
 
 export type PutTitleWatchedError = MessageResponse;
 
@@ -24116,58 +24183,94 @@ export type GetMineError = MessageResponse;
 export type GetMineItemsError = MessageResponse;
 
 export type GetMineBootstrapError =
-  (MessageResponse | MinePersonalError) | MessageResponse | MinePersonalError;
+  | (MessageResponse | MinePersonalError)
+  | MessageResponse
+  | MinePersonalError;
 
 export type GetMineSectionCountsError =
-  (MessageResponse | MinePersonalError) | MessageResponse | MinePersonalError;
+  | (MessageResponse | MinePersonalError)
+  | MessageResponse
+  | MinePersonalError;
 
 export type PutMineStartError =
-  (MessageResponse | MinePersonalError) | MessageResponse | MinePersonalError;
+  | (MessageResponse | MinePersonalError)
+  | MessageResponse
+  | MinePersonalError;
 
 export type GetMineDiaryError =
-  (MessageResponse | MinePersonalError) | MessageResponse | MinePersonalError;
+  | (MessageResponse | MinePersonalError)
+  | MessageResponse
+  | MinePersonalError;
 
 export type PostMineDiaryError =
-  (MessageResponse | MinePersonalError) | MessageResponse | MinePersonalError;
+  | (MessageResponse | MinePersonalError)
+  | MessageResponse
+  | MinePersonalError;
 
 export type GetMineDiaryMonthsError =
-  (MessageResponse | MinePersonalError) | MessageResponse | MinePersonalError;
+  | (MessageResponse | MinePersonalError)
+  | MessageResponse
+  | MinePersonalError;
 
 export type PatchMineDiaryEntryError =
-  (MessageResponse | MinePersonalError) | MessageResponse | MinePersonalError;
+  | (MessageResponse | MinePersonalError)
+  | MessageResponse
+  | MinePersonalError;
 
 export type DeleteMineDiaryEntryError =
-  (MessageResponse | MinePersonalError) | MessageResponse | MinePersonalError;
+  | (MessageResponse | MinePersonalError)
+  | MessageResponse
+  | MinePersonalError;
 
 export type GetMineOverviewError =
-  (MessageResponse | MinePersonalError) | MessageResponse | MinePersonalError;
+  | (MessageResponse | MinePersonalError)
+  | MessageResponse
+  | MinePersonalError;
 
 export type GetMineTitlePersonalError =
-  (MessageResponse | MinePersonalError) | MessageResponse | MinePersonalError;
+  | (MessageResponse | MinePersonalError)
+  | MessageResponse
+  | MinePersonalError;
 
 export type PatchMineTitlePersonalError =
-  (MessageResponse | MinePersonalError) | MessageResponse | MinePersonalError;
+  | (MessageResponse | MinePersonalError)
+  | MessageResponse
+  | MinePersonalError;
 
 export type PutMineSeenError =
-  (MessageResponse | MinePersonalError) | MessageResponse | MinePersonalError;
+  | (MessageResponse | MinePersonalError)
+  | MessageResponse
+  | MinePersonalError;
 
 export type PostMineCycleError =
-  (MessageResponse | MinePersonalError) | MessageResponse | MinePersonalError;
+  | (MessageResponse | MinePersonalError)
+  | MessageResponse
+  | MinePersonalError;
 
 export type PatchMineCycleError =
-  (MessageResponse | MinePersonalError) | MessageResponse | MinePersonalError;
+  | (MessageResponse | MinePersonalError)
+  | MessageResponse
+  | MinePersonalError;
 
 export type GetMinePersonalContinueError =
-  (MessageResponse | MinePersonalError) | MessageResponse | MinePersonalError;
+  | (MessageResponse | MinePersonalError)
+  | MessageResponse
+  | MinePersonalError;
 
 export type GetMinePersonalWatchedError =
-  (MessageResponse | MinePersonalError) | MessageResponse | MinePersonalError;
+  | (MessageResponse | MinePersonalError)
+  | MessageResponse
+  | MinePersonalError;
 
 export type GetMineRecommendationsError =
-  (MessageResponse | MinePersonalError) | MessageResponse | MinePersonalError;
+  | (MessageResponse | MinePersonalError)
+  | MessageResponse
+  | MinePersonalError;
 
 export type GetMineRecommendationExclusionsError =
-  (MessageResponse | MinePersonalError) | MessageResponse | MinePersonalError;
+  | (MessageResponse | MinePersonalError)
+  | MessageResponse
+  | MinePersonalError;
 
 export type GetSharedWatchlistProfilesError = MessageResponse;
 
@@ -24176,7 +24279,9 @@ export type GetSharedWatchlistError = MessageResponse;
 export type GetSharedWatchlistAccessError = MessageResponse;
 
 export type PutSharedWatchlistPermissionError =
-  MessageResponse | (PinErrorResponse | MessageResponse) | PinErrorResponse;
+  | MessageResponse
+  | (PinErrorResponse | MessageResponse)
+  | PinErrorResponse;
 
 export type DeleteSharedWatchlistPermissionError = MessageResponse;
 
@@ -24205,30 +24310,36 @@ export type GetTorrentError = MessageResponse;
 export type DeleteTorrentError = MessageResponse | EngineUnavailableResponse;
 
 export type GetTorrentDeletePreviewError =
-  MessageResponse | EngineUnavailableResponse;
+  | MessageResponse
+  | EngineUnavailableResponse;
 
 export type PostTorrentRetryError = MessageResponse | EngineUnavailableResponse;
 
 export type PostTorrentDownloadError =
-  MessageResponse | EngineUnavailableResponse;
+  | MessageResponse
+  | EngineUnavailableResponse;
 
 export type PutTorrentPriorityError =
-  MessageResponse | EngineUnavailableResponse;
+  | MessageResponse
+  | EngineUnavailableResponse;
 
 export type PostTorrentPauseError = MessageResponse | EngineUnavailableResponse;
 
 export type PostTorrentResumeError =
-  MessageResponse | EngineUnavailableResponse;
+  | MessageResponse
+  | EngineUnavailableResponse;
 
 export type PutTorrentRetentionError =
-  MessageResponse | EngineUnavailableResponse;
+  | MessageResponse
+  | EngineUnavailableResponse;
 
 export type PutTorrentSeedingError = MessageResponse;
 
 export type PutTorrentTitleError = MessageResponse;
 
 export type DeleteTorrentLibraryError =
-  MessageResponse | EngineUnavailableResponse;
+  | MessageResponse
+  | EngineUnavailableResponse;
 
 export type GetTorrentStatsError = MessageResponse | EngineUnavailableResponse;
 
@@ -24305,18 +24416,24 @@ export type GetStorageBrowseError = MessageResponse;
 export type PostStorageCheckError = MessageResponse | EngineUnavailableResponse;
 
 export type PutStoragePathError =
-  MessageResponse | StoragePathErrorResponse | EngineUnavailableResponse;
+  | MessageResponse
+  | StoragePathErrorResponse
+  | EngineUnavailableResponse;
 
 export type PostStorageMoveError =
-  MessageResponse | StoragePathErrorResponse | EngineUnavailableResponse;
+  | MessageResponse
+  | StoragePathErrorResponse
+  | EngineUnavailableResponse;
 
 export type PostStorageMoveCancelError =
-  MessageResponse | EngineUnavailableResponse;
+  | MessageResponse
+  | EngineUnavailableResponse;
 
 export type GetLibraryNotifyError = MessageResponse | LibraryNotifyError;
 
 export type PostLibraryNotifyAddressError =
-  MessageResponse | LibraryNotifyError;
+  | MessageResponse
+  | LibraryNotifyError;
 
 export type PostLibraryNotifyCheckError = MessageResponse | LibraryNotifyError;
 
@@ -24345,10 +24462,12 @@ export type PostBackupRestoreError = MessageResponse | BackupErrorResponse;
 export type PostTransferExportError = MessageResponse;
 
 export type PostTransferImportPreviewError =
-  TransferErrorResponse | MessageResponse;
+  | TransferErrorResponse
+  | MessageResponse;
 
 export type PostTransferImportApplyError =
-  MessageResponse | BackupErrorResponse;
+  | MessageResponse
+  | BackupErrorResponse;
 
 export type PostArrConnectionError = MessageResponse | ArrErrorResponse;
 
@@ -24437,30 +24556,38 @@ export type PutFollowSettingsError = MessageResponse;
 export type GetExternalListsError = MessageResponse;
 
 export type PutExternalListKeyError =
-  MessageResponse | ExternalListsErrorResponse;
+  | MessageResponse
+  | ExternalListsErrorResponse;
 
 export type StartExternalListPreviewError =
-  MessageResponse | ExternalListsErrorResponse;
+  | MessageResponse
+  | ExternalListsErrorResponse;
 
 export type GetExternalListPreviewError =
-  MessageResponse | ExternalListsErrorResponse;
+  | MessageResponse
+  | ExternalListsErrorResponse;
 
 export type ConfirmExternalListError =
-  MessageResponse | ExternalListsErrorResponse;
+  | MessageResponse
+  | ExternalListsErrorResponse;
 
 export type PatchExternalListError =
-  MessageResponse | ExternalListsErrorResponse;
+  | MessageResponse
+  | ExternalListsErrorResponse;
 
 export type DeleteExternalListError =
-  MessageResponse | ExternalListsErrorResponse;
+  | MessageResponse
+  | ExternalListsErrorResponse;
 
 export type RunExternalListError = MessageResponse | ExternalListsErrorResponse;
 
 export type GetExternalListExclusionsError =
-  MessageResponse | ExternalListsErrorResponse;
+  | MessageResponse
+  | ExternalListsErrorResponse;
 
 export type DeleteExternalListExclusionError =
-  MessageResponse | ExternalListsErrorResponse;
+  | MessageResponse
+  | ExternalListsErrorResponse;
 
 export type GetSubtitleSettingsError = MessageResponse;
 
@@ -24560,7 +24687,8 @@ export type PutCurrentPlayerSettingsError = MessageResponse;
 export type PatchProfileError = MessageResponse;
 
 export type DeleteProfileError =
-  MessageResponse | (MessageResponse | ProfileMoveConflict);
+  | MessageResponse
+  | (MessageResponse | ProfileMoveConflict);
 
 export type GetProfileHistoryError = MessageResponse;
 
@@ -24573,12 +24701,14 @@ export type PostProfileSelectError = MessageResponse | PinErrorResponse;
 export type GetProfileImportsError = MessageResponse;
 
 export type PostProfileImportError =
-  ImportFormatErrorResponse | MessageResponse;
+  | ImportFormatErrorResponse
+  | MessageResponse;
 
 export type GetProfileImportUnmatchedError = MessageResponse;
 
 export type PostProfileImportMatchError =
-  MessageResponse | HistoryMatchConflict;
+  | MessageResponse
+  | HistoryMatchConflict;
 
 export type DeleteProfileImportUnmatchedError = MessageResponse;
 
@@ -24591,19 +24721,24 @@ export type PostProfileImportApplyError = MessageResponse;
 export type PostProfileImportUndoError = MessageResponse;
 
 export type PostProfileJellyfinConnectionError =
-  MessageResponse | JellyfinImportError;
+  | MessageResponse
+  | JellyfinImportError;
 
 export type PostProfileJellyfinPreviewError =
-  MessageResponse | JellyfinImportError;
+  | MessageResponse
+  | JellyfinImportError;
 
 export type GetProfileJellyfinPreviewError =
-  MessageResponse | JellyfinImportError;
+  | MessageResponse
+  | JellyfinImportError;
 
 export type DeleteProfileJellyfinPreviewError =
-  MessageResponse | JellyfinImportError;
+  | MessageResponse
+  | JellyfinImportError;
 
 export type PostProfileJellyfinApplyError =
-  MessageResponse | JellyfinImportError;
+  | MessageResponse
+  | JellyfinImportError;
 
 export type GetProfileSimklError = MessageResponse | SimklError;
 
@@ -24626,7 +24761,8 @@ export type PostDevicePairingError = MessageResponse;
 export type GetDevicePairingError = MessageResponse;
 
 export type PostDevicePairingConfirmError =
-  MessageResponse | PairingErrorResponse;
+  | MessageResponse
+  | PairingErrorResponse;
 
 export type GetDevicesError = MessageResponse;
 
@@ -24682,10 +24818,8 @@ export interface ApiConfig<SecurityDataType = unknown> {
   customFetch?: typeof fetch;
 }
 
-export interface HttpResponse<
-  D extends unknown,
-  E extends unknown = unknown,
-> extends Response {
+export interface HttpResponse<D extends unknown, E extends unknown = unknown>
+  extends Response {
   data: D;
   error: E;
 }
@@ -25275,7 +25409,11 @@ export class Api<
             playbackActive: boolean;
             analysis: {
               stage:
-                "credits" | "fingerprint" | "matching" | "waiting" | "paused";
+                | "credits"
+                | "fingerprint"
+                | "matching"
+                | "waiting"
+                | "paused";
               checked: number;
               total: number;
             } | null;
