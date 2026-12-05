@@ -26,11 +26,7 @@ import { logFor } from '../logs/index.ts'
 import { sourceErrorFacts } from './logDiagnostics.ts'
 import { textQueriesOf } from './aliases.ts'
 
-// Индексаторов бывает десяток, а каждый отвечает до таймаута запроса:
-// поиск ограничен и по одновременным запросам, и по общему сроку. Срок меньше
-// таймаута API-клиента витрины (10 с) с запасом на запрос к TMDB. Запросы
-// одного индексатора идут по очереди: медленный индексатор держит один поток,
-// а не все
+// Общий срок фонового поиска. У поиска зрителя отдельный бюджет на очередь.
 export const SEARCH_CONCURRENCY = 6
 export const SEARCH_DEADLINE_MS = 7000
 // Популярный тайтл даёт сотни раздач; дальше — шум
@@ -55,7 +51,7 @@ export interface IndexerFailure {
   name: string
   /** `skipped` — в этот раз индексатор не спрашивали */
   kind: SourceErrorKind | 'skipped'
-  /** Индексатор просит повторить не раньше (`Retry-After`) */
+  /** Срок паузы, либо `Retry-After` для ошибки от провайдера. */
   retryAt?: Date
 }
 
@@ -401,23 +397,25 @@ export async function searchReleases(
   const { identity, aliases, season } = target
   const manual = target.query?.trim()
   const requestsFor = searchRequestsFor(target, options)
-  const tasks = indexers.flatMap(indexer =>
-    requestsFor(indexer).map(params => ({
-      indexer,
-      params,
-    })),
-  )
+  const requests = indexers.map(indexer => ({
+    indexer,
+    params: requestsFor(indexer),
+  }))
+  const rounds = Math.max(0, ...requests.map(({ params }) => params.length))
+  // Первый запрос каждого источника стоит раньше дополнительных вариантов.
+  const tasks = Array.from({ length: rounds }, (_, round) =>
+    requests.flatMap(({ indexer, params }) =>
+      params[round] ? [{ indexer, params: params[round] }] : [],
+    )).flat()
   const states = new Map<string, IndexerState>()
   const hits: Hit[] = []
   const busy = new Set<string>()
   const deadline = { expired: false }
 
-  for (const indexer of indexers) {
+  for (const { indexer, params } of requests) {
     states.set(
       indexer.id,
-      tasks.some(task => task.indexer === indexer)
-        ? { ok: false }
-        : { ok: false, error: 'unsupported' },
+      params.length ? { ok: false } : { ok: false, error: 'unsupported' },
     )
   }
 

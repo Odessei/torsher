@@ -199,11 +199,12 @@ export const titleSources = z
     }),
     indexers: z.object({
       total: z.number(),
-      // `skipped` — индексатор на паузе после ошибок подряд, его не спрашивали
+      // `skipped` — индексатор не спрашивали. `retryAt` указывает срок паузы.
       failed: z.array(
         z.object({
           name: z.string(),
           kind: z.enum([...sourceErrorKinds, 'skipped']),
+          retryAt: z.iso.datetime().optional(),
         }),
       ),
     }),
@@ -247,7 +248,12 @@ export const titleWatch = z
 export const watchErrorResponse = z
   .object({
     message: z.string(),
-    kind: z.enum(['no_sources', 'not_playable', 'candidate_gone', 'source_unavailable']),
+    kind: z.enum([
+      'no_sources',
+      'not_playable',
+      'candidate_gone',
+      'source_unavailable',
+    ]),
   })
   .meta({ id: 'watchErrorResponse' })
 

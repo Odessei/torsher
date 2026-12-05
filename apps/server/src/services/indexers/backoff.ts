@@ -47,6 +47,7 @@ export function availableForBackground<T extends SearchableIndexer>(
     return {
       available: [] as T[],
       locallyPaused: [] as T[],
+      pausedUntil: new Map<string, Date>(),
       nextAt: undefined,
     }
   }
@@ -60,7 +61,7 @@ export function availableForBackground<T extends SearchableIndexer>(
     .from(indexers)
     .where(inArray(indexers.id, ids))
     .all()
-  const blocked = new Map<string, number>()
+  const pausedUntil = new Map<string, Date>()
   const local = new Set<string>()
   const nowMs = now.getTime()
 
@@ -72,16 +73,23 @@ export function availableForBackground<T extends SearchableIndexer>(
     if (until <= nowMs)
       continue
 
-    blocked.set(row.id, until)
+    pausedUntil.set(row.id, new Date(until))
     if (retryAfter <= nowMs)
       local.add(row.id)
   }
 
   return {
-    available: list.filter(item => !blocked.has(item.id)),
+    available: list.filter(item => !pausedUntil.has(item.id)),
     locallyPaused: list.filter(item => local.has(item.id)),
+    pausedUntil,
     /** Когда освободится первый индексатор в бэкоффе */
-    nextAt: blocked.size ? new Date(Math.min(...blocked.values())) : undefined,
+    nextAt: pausedUntil.size
+      ? new Date(
+          Math.min(
+            ...Array.from(pausedUntil.values(), date => date.getTime()),
+          ),
+        )
+      : undefined,
   }
 }
 

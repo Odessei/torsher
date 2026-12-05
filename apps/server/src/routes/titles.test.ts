@@ -127,6 +127,53 @@ afterEach(() => {
 })
 
 describe('get /api/titles/:id/sources', () => {
+  it('поздний источник успевает ответить после семи секунд', async () => {
+    const until = new Date(Date.now() + 60_000)
+    getDb().update(indexers).set({ retryAfterUntil: until }).run()
+    const sources = Array.from({ length: 9 }, (_, i) => ({
+      name: `Source ${i}`,
+      url: `https://source-${i}.indexer.example/torznab`,
+      caps: textCaps,
+    }))
+    const added = getDb().insert(indexers).values(sources).returning().all()
+    const requestedSources: string[] = []
+    const original = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation(async (input, init) => {
+      const { hostname } = new URL(String(input))
+      if (!hostname.startsWith('source-'))
+        return original(input, init)
+
+      requestedSources.push(hostname)
+      await new Promise(resolve => setTimeout(resolve, 4000))
+      return new Response(searchXml)
+    })
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    try {
+      const result = app
+        .inject({
+          url: '/api/titles/tmdb:tv:101/sources?all=1&query=Quiet%20Harbor',
+          cookies: authed(),
+        })
+        .then(response => response)
+      await vi.waitFor(() => expect(requestedSources).toHaveLength(6))
+      await vi.advanceTimersByTimeAsync(8000)
+      const response = await result
+      expect(response.statusCode).toBe(200)
+      expect(requestedSources).toHaveLength(9)
+      expect(
+        response
+          .json()
+          .indexers.failed.map(({ name }: { name: string }) => name),
+      ).toEqual(['Indexer A', 'Indexer B'])
+    }
+    finally {
+      vi.useRealTimers()
+      for (const indexer of added)
+        getDb().delete(indexers).where(eq(indexers.id, indexer.id)).run()
+    }
+  })
+
   it('явное 1080p сильнее UHD без infohash при поиске и чтении кэша', async () => {
     const original = fetchMock.getMockImplementation()!
     fetchMock.mockImplementation(async (input, init) =>
@@ -363,7 +410,9 @@ describe('get /api/titles/:id/sources', () => {
     ).toBe(false)
     expect(body.indexers).toEqual({
       total: 2,
-      failed: [{ name: 'Indexer B', kind: 'skipped' }],
+      failed: [
+        { name: 'Indexer B', kind: 'skipped', retryAt: expect.any(String) },
+      ],
     })
 
     const original = fetchMock.getMockImplementation()!
@@ -721,6 +770,7 @@ describe('get /api/titles/:id/sources', () => {
       expect(response.json().indexers.failed).toContainEqual({
         name: 'Indexer A',
         kind: 'skipped',
+        retryAt: expect.any(String),
       })
     }
     expect(calls).toBe(2)

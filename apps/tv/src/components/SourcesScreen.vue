@@ -677,6 +677,27 @@ const headerMeta = computed(() => {
   ].join(' · ')
 })
 
+const indexerWarning = computed(() => {
+  const failed = sources.value?.indexers.failed
+  if (!failed?.length)
+    return ''
+
+  const counts = { timeout: 0, paused: 0, skipped: 0, error: 0 }
+  for (const source of failed) {
+    if (source.retryAt)
+      counts.paused++
+    else if (source.kind === 'timeout')
+      counts.timeout++
+    else if (source.kind === 'skipped')
+      counts.skipped++
+    else counts.error++
+  }
+  return Object.entries(counts)
+    .filter(([, n]) => n > 0)
+    .map(([kind, n]) => t(`sources.indexerWarnings.${kind}`, { n }))
+    .join(' · ')
+})
+
 // По этому правилу выбрана раздача с меткой «По профилю»
 const profileLine = computed(() => {
   if (!sources.value || searching.value || noSources.value)
@@ -953,17 +974,8 @@ const meta = computed(() => {
         <p class="sources__head-meta">
           <!-- Пустая строка держит высоту, пока раздачи ищутся: ниже ничего не сдвигается -->
           {{ headerMeta || "\u00A0" }}
-          <span
-            v-if="sources && sources.indexers.failed.length > 0"
-            class="sources__warn"
-          >
-            ·
-            {{
-              t("sources.failed", {
-                failed: sources.indexers.failed.length,
-                total: sources.indexers.total,
-              })
-            }}
+          <span v-if="indexerWarning" class="sources__warn">
+            · {{ indexerWarning }}
           </span>
         </p>
         <p

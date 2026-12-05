@@ -323,7 +323,12 @@
     "count": "{n} release | {n} releases",
     "updatedNow": "updated just now",
     "updated": "updated {n} min ago",
-    "failed": "indexers not responding: {failed} of {total}",
+    "indexerWarnings": {
+      "timeout": "timeouts: {n}",
+      "paused": "paused: {n}",
+      "skipped": "skipped: {n}",
+      "error": "source errors: {n}"
+    },
     "refresh": "Refresh",
     "seeders": "{n} seeder | {n} seeders",
     "perEpisode": "{size} per episode",
