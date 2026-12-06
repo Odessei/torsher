@@ -83,6 +83,9 @@ jobs:
       - name: Verify the Appbox torrent UI
         run: node --test ops/appbox/torrent_ui.test.mjs
 
+      - name: Verify the AniLiberty Torznab adapter
+        run: node --test ops/appbox/aniliberty-torznab.test.mjs
+
   dependencies:
     runs-on: ubuntu-latest
     steps:
