@@ -7,7 +7,7 @@
 
 services:
   torsher:
-    image: ghcr.io/torsher-app/torsher:latest@sha256:d0ce744a4b436d0e043a79a3dc07d9103073a264a4f34c53419eb95b47fe5980
+    image: ghcr.io/torsher-app/torsher:latest@sha256:c77331d73fe7416c33fb5bd5aa4814699a190ed2639de0d1df375667e3117baa
     container_name: torsher
     restart: unless-stopped
     ports:
