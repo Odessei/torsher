@@ -5,11 +5,11 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  CloudDownload,
+  Inbox,
   Maximize,
   Minimize,
   RotateCw,
-  CloudDownload,
-  Inbox,
   Shuffle,
 } from '@lucide/vue'
 import { computed } from 'vue'

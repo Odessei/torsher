@@ -2,10 +2,6 @@ import { randomUUID } from 'node:crypto'
 import { RoomFile } from '../services/media/roomFile.ts'
 import { roomPlaybackAccess } from '../services/watchTogether/registry.ts'
 import {
-  getProfile,
-  streamBufferMinutesForProfile,
-} from '../services/profiles/index.ts'
-import {
   addonSubtitleTrack,
   addonSubtitleTracks,
   addonSubtitleView,
@@ -135,6 +131,7 @@ import {
   defaultProfile,
   getHouseholdProfile,
   getProfile,
+  streamBufferMinutesForProfile,
 } from '../services/profiles/index.ts'
 import { planVideos } from '../services/library/linker.ts'
 import { PlaybackObservations } from '../services/playbackObservation.ts'
