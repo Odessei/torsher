@@ -169,6 +169,21 @@
     "nextPage": "下一页"
   },
   "home": {
+    "genres": {
+      "scienceFiction": "科幻",
+      "thriller": "惊悚",
+      "comedy": "喜剧",
+      "action": "动作",
+      "drama": "剧情",
+      "horror": "恐怖",
+      "animation": "动画",
+      "adventure": "冒险",
+      "mystery": "悬疑",
+      "scifiFantasy": "科幻与奇幻",
+      "crime": "犯罪",
+      "actionAdventure": "动作与冒险",
+      "documentary": "纪录片"
+    },
     "catalogError": {
       "notConfigured": "影视目录不可用。请在 Torsher 控制面板中配置 TMDB。",
       "unavailable": "影视目录暂时不可用。"

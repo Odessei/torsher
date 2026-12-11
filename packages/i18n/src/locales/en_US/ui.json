@@ -169,6 +169,21 @@
     "nextPage": "Next page"
   },
   "home": {
+    "genres": {
+      "scienceFiction": "Science fiction",
+      "thriller": "Thrillers",
+      "comedy": "Comedies",
+      "action": "Action",
+      "drama": "Dramas",
+      "horror": "Horror",
+      "animation": "Animation",
+      "adventure": "Adventure",
+      "mystery": "Mystery",
+      "scifiFantasy": "Sci-fi & fantasy",
+      "crime": "Crime",
+      "actionAdventure": "Action & adventure",
+      "documentary": "Documentaries"
+    },
     "catalogError": {
       "notConfigured": "Catalog unavailable. Configure TMDB in the Torsher panel.",
       "unavailable": "Catalog temporarily unavailable."

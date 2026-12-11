@@ -45,6 +45,40 @@ afterEach(() => {
   vi.unstubAllEnvs()
 })
 
+describe('get /api/home/genres', () => {
+  const url = '/api/home/genres?mode=movies&language=pl-PL'
+
+  it('requires a viewer and rejects a stale profile before TMDB requests', async () => {
+    expect((await app.inject(url)).statusCode).toBe(401)
+    const response = await app.inject({
+      url: `${url}&expectedProfileId=another-profile`,
+      cookies: authed(),
+    })
+
+    expect(response.statusCode).toBe(409)
+    expect(response.json()).toEqual({ kind: 'profileChanged' })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('returns genre cards through the separate viewer endpoint', async () => {
+    fetchMock.mockImplementation(
+      async () => new Response(JSON.stringify(movieList)),
+    )
+
+    const response = await app.inject({ url, cookies: authed() })
+
+    expect(response.statusCode).toBe(200)
+    expect(response.json().rows).toHaveLength(8)
+    expect(response.json().rows[0]).toMatchObject({
+      id: 'genre',
+      kind: 'posters',
+      genreId: '878',
+      title: 'home.genres.scienceFiction',
+      items: expect.arrayContaining([expect.objectContaining({ id: 'tmdb:movie:100' })]),
+    })
+  })
+})
+
 describe('get /api/home', () => {
   it('отвечает 401 без cookie', async () => {
     const res = await app.inject({ url: '/api/home' })

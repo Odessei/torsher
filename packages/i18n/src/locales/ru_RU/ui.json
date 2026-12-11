@@ -169,6 +169,21 @@
     "nextPage": "Следующая страница"
   },
   "home": {
+    "genres": {
+      "scienceFiction": "Фантастика",
+      "thriller": "Триллеры",
+      "comedy": "Комедии",
+      "action": "Боевики",
+      "drama": "Драмы",
+      "horror": "Ужасы",
+      "animation": "Анимация",
+      "adventure": "Приключения",
+      "mystery": "Детективы",
+      "scifiFantasy": "Фантастика и фэнтези",
+      "crime": "Криминал",
+      "actionAdventure": "Боевики и приключения",
+      "documentary": "Документальные"
+    },
     "catalogError": {
       "notConfigured": "Каталог недоступен. Настройте TMDB в панели Torsher.",
       "unavailable": "Каталог временно недоступен."

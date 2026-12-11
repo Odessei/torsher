@@ -47,7 +47,7 @@ function ofType(type: string | null) {
   switch (type as CatalogType | null) {
     case 'series':
       return TITLES.filter(
-        title => title.kind === 'series' && !animated(title),
+        title => title.kind === 'series',
       )
     case 'cartoons':
       return TITLES.filter(
@@ -61,7 +61,7 @@ function ofType(type: string | null) {
       return []
     default:
       return TITLES.filter(
-        title => title.kind === 'movie' && !animated(title),
+        title => title.kind === 'movie',
       )
   }
 }

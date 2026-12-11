@@ -4,6 +4,7 @@ import type {
   ContinueCard,
   ContinueRow,
   EpisodeCard,
+  HomeGenreRows,
   HomeResponse,
   HomeRow,
 } from '@torsher/api-client'
@@ -19,7 +20,7 @@ import {
 import { personalContinueCard } from '../../lib/minePersonal.ts'
 import { personalHomeContinue } from './mine.ts'
 import { backdropFor } from '../art.ts'
-import { cardFor, cardsOf } from '../cards.ts'
+import { cardFor, cardsOf, genreTag } from '../cards.ts'
 import { isInLibrary, libraryTitleIds } from '../library.ts'
 import {
   collections,
@@ -369,6 +370,48 @@ get<HomeResponse>('/api/home', ({ query }) => {
   ]
 
   return { rows, hasSources: true }
+})
+
+get<HomeGenreRows>('/api/home/genres', ({ query }) => {
+  const mode = modeOf(query.get('mode'))
+  if (mode !== 'movies' && mode !== 'series')
+    return { rows: [] }
+
+  const genres = mode === 'movies'
+    ? [
+        ['Sci-Fi', 'scienceFiction'],
+        ['Thriller', 'thriller'],
+        ['Comedy', 'comedy'],
+        ['Action', 'action'],
+        ['Drama', 'drama'],
+        ['Horror', 'horror'],
+        ['Animation', 'animation'],
+        ['Adventure', 'adventure'],
+      ]
+    : [
+        ['Mystery', 'mystery'],
+        ['Drama', 'drama'],
+        ['Comedy', 'comedy'],
+        ['Crime', 'crime'],
+        ['Animation', 'animation'],
+      ]
+
+  return {
+    rows: genres.flatMap(([name, label]) => {
+      const items = cardsOf(TITLES.filter(title =>
+        fits(title, mode) && title.genres.includes(name!),
+      ).slice(0, 12))
+      return items.length
+        ? [{
+            id: 'genre',
+            kind: 'posters',
+            title: `home.genres.${label}`,
+            genreId: genreTag(name!).id,
+            items,
+          }]
+        : []
+    }),
+  }
 })
 
 get<ContinueRow>('/api/home/continue', ({ query }) =>
