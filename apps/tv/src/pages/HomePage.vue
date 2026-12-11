@@ -47,7 +47,8 @@ import { useAbout } from '../composables/useAbout.ts'
 import { useContinuePlayback } from '../composables/useContinuePlayback.ts'
 import { useHero } from '../composables/useHero.ts'
 import { useHeldLoading } from '../composables/useHeldLoading.ts'
-import { useHome } from '../composables/useHome.ts'
+import { useHome, withForYouRow } from '../composables/useHome.ts'
+import { useMineRecommendations } from '../composables/useMineRecommendations.ts'
 import { useTitleChanges } from '../composables/useTitleChanges.ts'
 import { useReleaseTexts } from '../composables/useReleaseTexts.ts'
 import { useStackScroll } from '../composables/useStackScroll.ts'
@@ -66,7 +67,8 @@ import {
   setReleaseTitle,
 } from '../releaseMatch.ts'
 import { mineQueryOf, mineTargetOf } from '../lib/mineView.ts'
-import { titleActions } from '../titleActions.ts'
+import { titleActions, titleViewerId } from '../titleActions.ts'
+import { guestSession } from '../lib/guestSession.ts'
 import {
   firstVisibleRow,
   lastRowFooterVisible,
@@ -106,8 +108,20 @@ const {
   refreshContinue,
 } = useHome(computed(() => props.mode))
 type DisplayRow = HomeRow | AddonCatalogRow
+const isActive = ref(false)
+const canShowRecommendations = computed(() => props.mode === 'all' && !guestSession.value)
+const recommendationsActive = computed(() =>
+  isActive.value && canShowRecommendations.value && status.value === 'ready',
+)
+const { data: recommendations } = useMineRecommendations(
+  recommendationsActive,
+  () => {},
+  { rememberFilters: false },
+)
 const rows = computed<DisplayRow[]>(() => [
-  ...coreRows.value,
+  ...(canShowRecommendations.value
+    ? withForYouRow(coreRows.value, recommendations.value, titleViewerId())
+    : coreRows.value),
   ...addonRows.value,
 ])
 const { hero, show, clear: clearHero } = useHero()
@@ -507,7 +521,6 @@ function searchRelease() {
 }
 
 // Экран в KeepAlive: ряды могут прийти, когда пользователь уже ушёл на другой экран
-const isActive = ref(false)
 
 function restoreFocus() {
   if (

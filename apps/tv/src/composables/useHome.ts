@@ -8,6 +8,7 @@ import type {
   AddonCatalogRow,
   HomeResponse,
   HomeRow,
+  MineRecommendations,
 } from '@torsher/api-client'
 import type { Ref } from 'vue'
 import type { LoadError } from '../lib/loadError.ts'
@@ -27,6 +28,32 @@ import { useCatalogLanguage } from './useCatalogLanguage.ts'
 export type HomeMode = 'all' | 'movies' | 'series' | 'library'
 
 export type HomeStatus = 'loading' | 'ready' | 'error'
+
+export function withForYouRow(
+  rows: HomeRow[],
+  recommendations: MineRecommendations | undefined,
+  profileId: string | undefined,
+): HomeRow[] {
+  if (!recommendations?.hasPersonalSignals || recommendations.profileId !== profileId)
+    return rows
+
+  const top = rows.findIndex(row => row.id === 'trending')
+  const topRow = rows[top]
+  const topTitles = new Set(topRow?.kind === 'top10' ? topRow.items.map(card => card.id) : [])
+  const items = recommendations.items
+    .map(item => item.card)
+    .filter(card => card.poster && !topTitles.has(card.id))
+    .slice(0, 10)
+  if (items.length < 4)
+    return rows
+
+  const index = top < 0 ? rows.length : top + 1
+  return [
+    ...rows.slice(0, index),
+    { id: 'forYou', kind: 'posters', title: 'home.rows.forYou', items },
+    ...rows.slice(index),
+  ]
+}
 
 /** Ряды главной от сервера; «Фильмы» и «Сериалы» — тот же экран с другим `mode`. */
 export function useHome(mode: Ref<HomeMode>) {

@@ -72,7 +72,7 @@ describe('getHomeRows', () => {
   it('собирает главную по порядку, Топ-10 первым', async () => {
     respondByPath(allLists)
 
-    const rows = await getHomeRows('all', 'en-US')
+    const rows = await getHomeRows('all', 'en-US', new Date(0))
 
     expect(rows.map(row => row.id)).toEqual([
       'trending',
@@ -90,22 +90,19 @@ describe('getHomeRows', () => {
     expect(rows[1]).toMatchObject({ kind: 'posters' })
   })
 
-  it('русские сериалы — только для ru-RU', async () => {
+  it('не запрашивает отдельный ряд русских сериалов на главной и в сериалах', async () => {
     respondByPath(allLists)
 
-    const rows = await getHomeRows('series', 'ru-RU')
-    const discover = requested().find(
-      url => url.pathname === '/3/discover/tv',
-    )
+    const rows = await getHomeRows('series', 'ru-RU', new Date(0))
+    await getHomeRows('all', 'ru-RU', new Date(0))
 
     expect(rows.map(row => row.id)).toEqual([
       'trendingSeries',
       'popularSeries',
-      'russianSeries',
       'onTheAir',
       'topRatedSeries',
     ])
-    expect(discover?.searchParams.get('with_original_language')).toBe('ru')
+    expect(requested().some(url => url.pathname === '/3/discover/tv')).toBe(false)
   })
 
   it('фильмы — подмножество главной', async () => {
@@ -235,7 +232,7 @@ describe('getHomeRows', () => {
 describe('themesOf', () => {
   const DAY_MS = 24 * 60 * 60 * 1000
 
-  it('каждый день — следующая пара, через четыре дня по кругу', () => {
+  it('каждый день — следующая пара, включая переход к началу списка', () => {
     expect(themesOf(new Date(DAY_MS))).toEqual([
       'themeVampires',
       'themeDetectives',
@@ -244,6 +241,20 @@ describe('themesOf', () => {
       'themeWar',
       'themeWesterns',
     ])
-    expect(themesOf(new Date(4 * DAY_MS))).toEqual(themesOf(new Date(0)))
+    expect(themesOf(new Date(4 * DAY_MS))).toEqual(['themeMiniseries', 'themeSpace'])
+    expect(themesOf(new Date(9 * DAY_MS))).toEqual(themesOf(new Date(0)))
+  })
+
+  it('включает завершённые мини-сериалы в ротацию главной', async () => {
+    respondByPath({ ...allLists, '/discover/movie': movieList })
+    const rows = await getHomeRows('all', freshLanguage(), new Date(4 * DAY_MS))
+    const discover = requested().find(url => url.pathname === '/3/discover/tv')
+
+    expect(rows).toContainEqual(expect.objectContaining({
+      id: 'themeMiniseries',
+      title: 'home.rows.themeMiniseries',
+    }))
+    expect(discover?.searchParams.get('with_type')).toBe('2')
+    expect(discover?.searchParams.get('with_status')).toBe('3')
   })
 })

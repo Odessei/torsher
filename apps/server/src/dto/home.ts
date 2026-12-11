@@ -11,7 +11,6 @@ export const tmdbHomeRowIds = [
   'trendingSeries',
   'popularMovies',
   'popularSeries',
-  'russianSeries',
   'nowPlaying',
   'onTheAir',
   'topRatedMovies',
@@ -28,10 +27,12 @@ export const themeHomeRowIds = [
   'themeDisasters',
   'themeWar',
   'themeWesterns',
+  'themeMiniseries',
 ] as const
 
 // Личные ряды профиля: собираются из его списков и просмотров
 export const personalHomeRowIds = [
+  'forYou',
   'newEpisodes',
   'watchlist',
   'collection',
