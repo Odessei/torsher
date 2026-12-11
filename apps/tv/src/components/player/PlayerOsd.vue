@@ -189,6 +189,7 @@ const peersText = computed(() => {
         :locked="true"
         :position="position"
         :duration="duration"
+        :rotation="rotation"
         :buffer-end="bufferEnd"
         :scrub-target="null"
       />
