@@ -3645,7 +3645,6 @@ export interface CatalogRowInput {
     | "trendingSeries"
     | "popularMovies"
     | "popularSeries"
-    | "russianSeries"
     | "nowPlaying"
     | "onTheAir"
     | "topRatedMovies"
@@ -3658,6 +3657,8 @@ export interface CatalogRowInput {
     | "themeDisasters"
     | "themeWar"
     | "themeWesterns"
+    | "themeMiniseries"
+    | "forYou"
     | "newEpisodes"
     | "watchlist"
     | "collection"
@@ -15752,7 +15753,6 @@ export interface CatalogRow {
     | "trendingSeries"
     | "popularMovies"
     | "popularSeries"
-    | "russianSeries"
     | "nowPlaying"
     | "onTheAir"
     | "topRatedMovies"
@@ -15765,6 +15765,8 @@ export interface CatalogRow {
     | "themeDisasters"
     | "themeWar"
     | "themeWesterns"
+    | "themeMiniseries"
+    | "forYou"
     | "newEpisodes"
     | "watchlist"
     | "collection"
@@ -24349,14 +24351,16 @@ export type CreateNotificationChannelError =
   | NotificationChannelConfigError;
 
 export type PreviewPlaybackWebhookAddressError =
-  MessageResponse | NotificationChannelConfigError;
+  | MessageResponse
+  | NotificationChannelConfigError;
 
 export type UpdateNotificationChannelError =
   | MessageResponse
   | NotificationChannelConfigError;
 
 export type SetNotificationChannelEnabledError =
-  MessageResponse | NotificationChannelConfigError;
+  | MessageResponse
+  | NotificationChannelConfigError;
 
 export type DeleteNotificationChannelError = MessageResponse;
 

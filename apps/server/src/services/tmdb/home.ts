@@ -30,8 +30,6 @@ interface RowSpec {
   params?: Record<string, string>
   // Список TMDB умеет фильтровать по региону (кинопрокат, даты выхода)
   regional?: boolean
-  // Ряд есть только для этого языка
-  language?: string
 }
 
 // Тренды TMDB не принимают регион: «Топ-10» — общий тренд дня на языке профиля
@@ -46,13 +44,6 @@ const ROWS: Record<TmdbHomeRowId, RowSpec> = {
     regional: true,
   },
   popularSeries: { kind: 'posters', path: '/tv/popular', type: 'tv' },
-  russianSeries: {
-    kind: 'posters',
-    path: '/discover/tv',
-    type: 'tv',
-    params: { with_original_language: 'ru', sort_by: 'popularity.desc' },
-    language: 'ru-RU',
-  },
   nowPlaying: {
     kind: 'posters',
     path: '/movie/now_playing',
@@ -69,18 +60,6 @@ const ROWS: Record<TmdbHomeRowId, RowSpec> = {
   topRatedSeries: { kind: 'posters', path: '/tv/top_rated', type: 'tv' },
 }
 
-// Популярные фильмы по keyword или жанру TMDB; ID keyword — как у Лампы
-const THEMES: Record<ThemeHomeRowId, DiscoverFilter> = {
-  themeSpace: { type: 'movies', keyword: '9882' },
-  themeZombies: { type: 'movies', keyword: '12377' },
-  themeVampires: { type: 'movies', keyword: '3133' },
-  themeDetectives: { type: 'movies', keyword: '703' },
-  themeSpies: { type: 'movies', keyword: '470' },
-  themeDisasters: { type: 'movies', keyword: '10617' },
-  themeWar: { type: 'movies', genre: '10752' },
-  themeWesterns: { type: 'movies', genre: '37' },
-}
-
 function themeSpec(filter: DiscoverFilter): RowSpec {
   // Темы без дат и каналов: запрос есть всегда
   const request = discoverRequest(filter, '')!
@@ -91,6 +70,28 @@ function themeSpec(filter: DiscoverFilter): RowSpec {
     type: request.media,
     params: { ...request.params, 'vote_count.gte': String(MIN_VOTES) },
   }
+}
+
+const THEMES: Record<ThemeHomeRowId, RowSpec> = {
+  themeSpace: themeSpec({ type: 'movies', keyword: '9882' }),
+  themeZombies: themeSpec({ type: 'movies', keyword: '12377' }),
+  themeVampires: themeSpec({ type: 'movies', keyword: '3133' }),
+  themeDetectives: themeSpec({ type: 'movies', keyword: '703' }),
+  themeSpies: themeSpec({ type: 'movies', keyword: '470' }),
+  themeDisasters: themeSpec({ type: 'movies', keyword: '10617' }),
+  themeWar: themeSpec({ type: 'movies', genre: '10752' }),
+  themeWesterns: themeSpec({ type: 'movies', genre: '37' }),
+  themeMiniseries: {
+    kind: 'posters',
+    path: '/discover/tv',
+    type: 'tv',
+    params: {
+      'with_type': '2', // Miniseries
+      'with_status': '3', // Ended
+      'sort_by': 'popularity.desc',
+      'vote_count.gte': String(MIN_VOTES),
+    },
+  },
 }
 
 /** Темы дня: каждый день следующая пара, по кругу. */
@@ -104,12 +105,7 @@ export function themesOf(now: Date): ThemeHomeRowId[] {
   )
 }
 
-const SPECS: Record<TmdbHomeRowId | ThemeHomeRowId, RowSpec> = {
-  ...ROWS,
-  ...(Object.fromEntries(
-    themeHomeRowIds.map(id => [id, themeSpec(THEMES[id])]),
-  ) as Record<ThemeHomeRowId, RowSpec>),
-}
+const SPECS = { ...ROWS, ...THEMES }
 
 // «Фильмы» и «Сериалы» — подмножества главной
 const LAYOUT: Record<HomeMode, TmdbHomeRowId[]> = {
@@ -117,7 +113,6 @@ const LAYOUT: Record<HomeMode, TmdbHomeRowId[]> = {
     'trending',
     'popularMovies',
     'popularSeries',
-    'russianSeries',
     'nowPlaying',
     'onTheAir',
     'topRatedMovies',
@@ -129,7 +124,6 @@ const LAYOUT: Record<HomeMode, TmdbHomeRowId[]> = {
   series: [
     'trendingSeries',
     'popularSeries',
-    'russianSeries',
     'onTheAir',
     'topRatedSeries',
   ],
@@ -200,11 +194,7 @@ export async function getHomeRows(
   now = new Date(),
 ): Promise<CatalogRow[]> {
   const ids = [
-    ...LAYOUT[mode].filter((id) => {
-      const only = ROWS[id].language
-
-      return !only || only === language
-    }),
+    ...LAYOUT[mode],
     // Тематические ряды — в конце главной; «Фильмы» и «Сериалы» без них
     ...(mode === 'all' ? themesOf(now) : []),
   ]

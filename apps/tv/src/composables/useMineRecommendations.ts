@@ -4,6 +4,7 @@ import { onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { api, loadErrorOf } from '../api.ts'
 import { createLatest } from '../lib/latest.ts'
 import { isMineViewer, mineViewer } from '../lib/minePersonal.ts'
+import { titleActions } from '../titleActions.ts'
 import { useCatalogLanguage } from './useCatalogLanguage.ts'
 
 type Query = Parameters<typeof api.mine.getMineRecommendations>[0]
@@ -21,10 +22,11 @@ export const DEFAULT_RECOMMENDATION_FILTERS: RecommendationFilters = {
 export function useMineRecommendations(
   active: Ref<boolean>,
   onLoaded: () => void,
+  { rememberFilters = true } = {},
 ) {
   const language = useCatalogLanguage()
-  const storageKey = `torsher.mine.recommendations.${mineViewer()?.expectedProfileId ?? ''}`
-  const filters = shallowRef(loadFilters())
+  const storageKey = () => `torsher.mine.recommendations.${mineViewer()?.expectedProfileId ?? ''}`
+  const filters = shallowRef(rememberFilters ? loadFilters() : { ...DEFAULT_RECOMMENDATION_FILTERS })
   const data = shallowRef<MineRecommendations>()
   const loading = ref(false)
   const error = ref<ReturnType<typeof loadErrorOf>>()
@@ -34,7 +36,7 @@ export function useMineRecommendations(
   function loadFilters(): RecommendationFilters {
     try {
       const saved
-        = JSON.parse(window.localStorage.getItem(storageKey) ?? '{}') ?? {}
+        = JSON.parse(window.localStorage.getItem(storageKey()) ?? '{}') ?? {}
       return {
         kind: ['movie', 'series'].includes(saved.kind) ? saved.kind : 'all',
         maxMinutes: ['90', '120', '150'].includes(saved.maxMinutes)
@@ -112,8 +114,10 @@ export function useMineRecommendations(
   }
 
   watch(
-    active,
-    (visible) => {
+    [active, () => titleActions.viewer],
+    ([visible, viewer], [, previousViewer]) => {
+      if (viewer !== previousViewer)
+        data.value = undefined
       if (visible)
         void read()
       else stop()
@@ -125,11 +129,13 @@ export function useMineRecommendations(
     stop()
     if (data.value)
       data.value = { ...data.value, items: [], refresh: { state: 'idle' } }
-    try {
-      window.localStorage.setItem(storageKey, JSON.stringify(value))
-    }
-    catch {
-      // Фильтр остаётся выбран в этом экземпляре экрана.
+    if (rememberFilters) {
+      try {
+        window.localStorage.setItem(storageKey(), JSON.stringify(value))
+      }
+      catch {
+        // Фильтр остаётся выбран в этом экземпляре экрана.
+      }
     }
     if (active.value)
       void read()

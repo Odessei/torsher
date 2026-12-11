@@ -1,8 +1,8 @@
 import { effectScope, nextTick, ref } from 'vue'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { ContinueRow } from '@torsher/api-client'
+import type { ContinueRow, HomeRow, MineRecommendations } from '@torsher/api-client'
 import { setTitleViewer } from '../titleActions.ts'
-import { useHome } from './useHome.ts'
+import { useHome, withForYouRow } from './useHome.ts'
 
 const mocks = vi.hoisted(() => ({
   getHome: vi.fn(),
@@ -95,6 +95,44 @@ function continueRow(id: string) {
     items: [{ id, kind: 'movie', title: id, originalTitle: id }],
   } as ContinueRow
 }
+
+it('places suggestions below the top 10 and never shows another profile’s cards', () => {
+  const items: MineRecommendations['items'] = Array.from({ length: 6 }, (_, index) => ({
+    card: {
+      id: `tmdb:movie:${index + 1}`,
+      kind: 'movie',
+      title: `Movie ${index + 1}`,
+      originalTitle: `Movie ${index + 1}`,
+      poster: index === 5 ? undefined : '/poster.jpg',
+    },
+    backdrop: null,
+    genres: [],
+    runtimeMinutes: null,
+    episode: null,
+    reason: null,
+  }))
+  const recommendations: MineRecommendations = {
+    profileId: 'A',
+    items,
+    genres: [],
+    hasPersonalSignals: true,
+    refresh: { state: 'idle' },
+  }
+  const rows: HomeRow[] = [
+    continueRow('resume'),
+    { id: 'trending', kind: 'top10', title: 'home.rows.trending', items: [items[0]!.card] },
+    { id: 'popularMovies', kind: 'posters', title: 'home.rows.popularMovies', items: [] },
+  ]
+
+  const result = withForYouRow(rows, recommendations, 'A')
+  expect(result.map(row => row.id)).toEqual(['continue', 'trending', 'forYou', 'popularMovies'])
+  expect(result[2]?.items.map(item => 'id' in item && item.id)).toEqual(
+    items.slice(1, 5).map(item => item.card.id),
+  )
+  expect(withForYouRow(rows, recommendations, 'B')).toBe(rows)
+  expect(withForYouRow(rows, { ...recommendations, hasPersonalSignals: false }, 'A')).toBe(rows)
+  expect(withForYouRow(rows, { ...recommendations, items: items.slice(0, 3) }, 'A')).toBe(rows)
+})
 
 it('cancels a partial Continue request at full refresh start and rejects its late result', async () => {
   let finishPartial!: (value: ContinueRow) => void
