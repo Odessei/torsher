@@ -78,6 +78,10 @@ For an immediate manual rollout run
 `systemctl --user start appbox-release@manual.service` on Appbox. This asks
 for the latest verified main release and can interrupt an active stream.
 The service journal records the result of a manual run.
+For a reviewed database migration, run `appbox_release.py` with the same
+settings as the service, adding `--reviewed-database-transition FROM_SHA TO_SHA manual`.
+Use the full running and target revisions. This keeps the normal artifact checks,
+the preflight on a database copy, and the backup before switching.
 Every rollout mode backs up the data and uses the same verification and
 rollback. A failed post-check restores the previous Compose configuration and
 holds the failed revision for review.

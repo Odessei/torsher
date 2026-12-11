@@ -189,8 +189,25 @@ class ScheduleTests(unittest.TestCase):
         self.now = stack.enter_context(patch("appbox_release.time.time", return_value=1000))
         self.restart = stack.enter_context(patch("appbox_release.restart"))
 
-    def release(self, mode):
-        return deploy(self.github, self.settings, self.root, self.journal, mode)
+    def release(self, mode, reviewed_transition=None):
+        return deploy(self.github, self.settings, self.root, self.journal, mode, reviewed_transition)
+
+    def test_database_change_requires_review_of_the_exact_manual_transition(self):
+        self.activity.return_value = {"openStreams": 0}
+        with patch("appbox_release.git_changes", return_value={"apps/server/src/db/schema.ts"}):
+            with self.assertRaisesRegex(Hold, "database_change_requires_review"):
+                self.release("manual")
+            for mode, revisions in (("auto", (OLD, SHA)), ("manual", (SHA, OLD))):
+                with self.assertRaisesRegex(Hold, "reviewed_database_transition_mismatch"):
+                    self.release(mode, revisions)
+            self.preflight.assert_not_called()
+            self.restart.assert_not_called()
+
+            self.assertEqual(self.release("manual", (OLD, SHA)), "applied")
+            self.preflight.assert_called_once()
+            self.restart.assert_called_once_with(["candidate"])
+            self.journal.write.assert_any_call("release_database_transition_reviewed",
+                                               previousRevision=OLD, revision=SHA)
 
     def test_auto_releases_immediately_when_idle(self):
         self.activity.return_value = {"openStreams": 0}
