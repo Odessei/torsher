@@ -3,9 +3,9 @@ import { hasAddonStreams } from '../services/addons/streams.ts'
 import { diagnosticContext } from '../services/diagnostics/index.ts'
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import { messageResponse } from '../dto/common.ts'
-import { continueRow, homeQuery, homeResponse } from '../dto/home.ts'
+import { continueRow, homeGenreRows, homeGenresQuery, homeQuery, homeResponse } from '../dto/home.ts'
 import { playableMediaFile } from '../services/library/folders.ts'
-import type { ContinueRow } from '../dto/home.ts'
+import type { CatalogRow, ContinueRow } from '../dto/home.ts'
 import { minePersonalError } from '../dto/minePersonal.ts'
 import {
   canManageLibrary,
@@ -21,7 +21,7 @@ import {
 import { withPosterRatings } from '../services/mine/index.ts'
 import { personalHomeRows } from '../services/mine/home.ts'
 import { getContinueRow } from '../services/sources/continue.ts'
-import { getHomeRows, TmdbError } from '../services/tmdb/index.ts'
+import { getHomeGenreRows, getHomeRows, TmdbError } from '../services/tmdb/index.ts'
 import { sendTmdbError } from './catalog.ts'
 import { allowedTitleIds, hasAgeLimit } from '../services/profiles/access.ts'
 
@@ -43,6 +43,25 @@ function libraryContinue(row: ContinueRow, profileId: string): ContinueRow {
       ]
     }),
   }
+}
+
+async function visibleCatalogRows<Row extends Pick<CatalogRow, 'items'>>(
+  rows: Row[],
+  profileId: string,
+) {
+  const allowed = await allowedTitleIds(
+    profileId,
+    rows.flatMap(row => row.items.map(item => item.id)),
+  )
+  return rows
+    .map(row => ({
+      ...row,
+      items: withPosterRatings(
+        row.items.filter(item => allowed.has(item.id)),
+        profileId,
+      ),
+    }))
+    .filter(row => row.items.length)
 }
 
 export const homeRoutes: FastifyPluginAsyncZod = async (app) => {
@@ -137,25 +156,11 @@ export const homeRoutes: FastifyPluginAsyncZod = async (app) => {
         = !request.guest && mode !== 'library' && hasAddonCatalogs()
 
       if (catalog.status === 'fulfilled') {
-        const allowed = await allowedTitleIds(
-          profileId,
-          catalog.value.flatMap(row => row.items.map(item => item.id)),
-        )
+        const rows = await visibleCatalogRows(catalog.value, profileId)
         if (!current())
           return reply.code(409).send({ kind: 'profileChanged' })
         return {
-          rows: [
-            ...own,
-            ...catalog.value
-              .map(row => ({
-                ...row,
-                items: withPosterRatings(
-                  row.items.filter(item => allowed.has(item.id)),
-                  profileId,
-                ),
-              }))
-              .filter(row => row.items.length),
-          ],
+          rows: [...own, ...rows],
           hasSources,
           ...(addonStreams && { hasAddonStreams: true }),
           ...(addonCatalogs && { hasAddonCatalogs: true }),
@@ -180,6 +185,43 @@ export const homeRoutes: FastifyPluginAsyncZod = async (app) => {
       }
 
       return sendTmdbError(reply, err)
+    },
+  )
+
+  app.get(
+    '/genres',
+    {
+      config: { guest: true },
+      onRequest: requireViewer,
+      schema: {
+        operationId: 'getHomeGenreRows',
+        tags: ['Catalog'],
+        querystring: homeGenresQuery,
+        response: {
+          200: homeGenreRows,
+          400: messageResponse,
+          401: messageResponse,
+          409: minePersonalError,
+        },
+      },
+    },
+    async (request, reply) => {
+      const { mode, language, expectedProfileId } = request.query
+      const current = () => viewerStillOnProfile(
+        request,
+        expectedProfileId ?? request.profileId,
+      )
+      if (!current())
+        return reply.code(409).send({ kind: 'profileChanged' })
+
+      const rows = await visibleCatalogRows(
+        await getHomeGenreRows(mode, language),
+        request.profileId,
+      )
+      if (!current())
+        return reply.code(409).send({ kind: 'profileChanged' })
+
+      return { rows }
     },
   )
 

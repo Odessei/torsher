@@ -47,7 +47,7 @@ import { useAbout } from '../composables/useAbout.ts'
 import { useContinuePlayback } from '../composables/useContinuePlayback.ts'
 import { useHero } from '../composables/useHero.ts'
 import { useHeldLoading } from '../composables/useHeldLoading.ts'
-import { useHome, withForYouRow } from '../composables/useHome.ts'
+import { useHome, withForYouRow, withGenreRows } from '../composables/useHome.ts'
 import { useMineRecommendations } from '../composables/useMineRecommendations.ts'
 import { useTitleChanges } from '../composables/useTitleChanges.ts'
 import { useReleaseTexts } from '../composables/useReleaseTexts.ts'
@@ -60,6 +60,7 @@ import {
   diagnosticAction,
   diagnosticRoute,
 } from '../diagnostics/index.ts'
+import { defaultFilter, queryOf } from '../lib/catalogFilter.ts'
 import { continueOrder, libraryRoute } from '../lib/continue.ts'
 import {
   noteReleaseOutcome,
@@ -98,6 +99,7 @@ const {
   status,
   refreshing,
   rows: coreRows,
+  genreRows,
   addonRows,
   addonError,
   loads,
@@ -121,7 +123,7 @@ const { data: recommendations } = useMineRecommendations(
 const rows = computed<DisplayRow[]>(() => [
   ...(canShowRecommendations.value
     ? withForYouRow(coreRows.value, recommendations.value, titleViewerId())
-    : coreRows.value),
+    : withGenreRows(coreRows.value, genreRows.value, props.mode)),
   ...addonRows.value,
 ])
 const { hero, show, clear: clearHero } = useHero()
@@ -171,8 +173,10 @@ const footerVisible = computed(
     ),
 )
 
-// У рядов подборок один id: секцию и ключ различает подборка
+// У подборок и жанров общий id на несколько рядов.
 function rowKey(row: DisplayRow) {
+  if ('genreId' in row)
+    return `genre-${row.genreId}`
   return row.kind !== 'continue' && 'ref' in row && row.ref
     ? `${row.id}-${row.ref}`
     : row.id
@@ -192,7 +196,7 @@ function rowTitle(row: DisplayRow) {
 // свои карточки 16:9, остальные — постеры
 // Первая плитка ряда «Домашнее видео»: весь раздел — «По датам» и «Альбомы»
 const HOME_VIDEO_TILE = { tile: 'homeVideo' } as const
-// Последняя плитка ряда, за которым осталось больше: весь список в «Моё»
+// Последняя плитка открывает весь список или каталог жанра.
 const ALL_TILE = { tile: 'all' } as const
 
 type Tile = typeof HOME_VIDEO_TILE | typeof ALL_TILE
@@ -211,7 +215,9 @@ function itemsOf(row: DisplayRow): RowItem[] {
 
   const items: RowItem[] = row.items
 
-  return mineTargetOf(row, props.mode) ? [...items, ALL_TILE] : items
+  return 'genreId' in row || mineTargetOf(row, props.mode)
+    ? [...items, ALL_TILE]
+    : items
 }
 
 function isEpisode(item: RowItem): item is EpisodeCard {
@@ -433,6 +439,19 @@ function open(item: Exclude<RowItem, ReleaseItem | FileItem | Tile>) {
 }
 
 function openAll(row: DisplayRow) {
+  const mode = props.mode
+  if ('genreId' in row && (mode === 'movies' || mode === 'series')) {
+    router.push({
+      path: '/catalog',
+      query: queryOf({
+        ...defaultFilter(),
+        type: mode,
+        genre: { id: row.genreId, name: rowTitle(row) },
+      }),
+    })
+    return
+  }
+
   if (row.kind === 'addon')
     return
   const target = mineTargetOf(row, props.mode)
@@ -734,7 +753,7 @@ onBeforeUnmount(() => {
           <AllCard
             v-if="isTile(item) && item.tile === 'all'"
             :variant="row.kind === 'continue' ? 'wide' : 'poster'"
-            :total="'total' in row ? (row.total ?? 0) : 0"
+            :total="'total' in row ? row.total : undefined"
             @select="openAll(row)"
           />
           <ContinueCard

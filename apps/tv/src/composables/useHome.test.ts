@@ -1,13 +1,14 @@
 import { effectScope, nextTick, ref } from 'vue'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { ContinueRow, HomeRow, MineRecommendations } from '@torsher/api-client'
+import type { ContinueRow, GenreRow, HomeRow, MineRecommendations } from '@torsher/api-client'
 import { setTitleViewer } from '../titleActions.ts'
-import { useHome, withForYouRow } from './useHome.ts'
+import { useHome, withForYouRow, withGenreRows } from './useHome.ts'
 
 const mocks = vi.hoisted(() => ({
   getHome: vi.fn(),
   getContinue: vi.fn(),
   getAddonRows: vi.fn(),
+  getGenreRows: vi.fn(),
 }))
 vi.mock('../api.ts', () => ({
   api: {
@@ -15,6 +16,7 @@ vi.mock('../api.ts', () => ({
       getHome: mocks.getHome,
       getHomeContinue: mocks.getContinue,
       getHomeAddonRows: mocks.getAddonRows,
+      getHomeGenreRows: mocks.getGenreRows,
     },
   },
   loadErrorOf: () => 'unavailable',
@@ -38,6 +40,7 @@ vi.mock('../serverSources.ts', () => ({
 let scope: ReturnType<typeof effectScope>
 beforeEach(() => {
   vi.resetAllMocks()
+  mocks.getGenreRows.mockResolvedValue({ rows: [] })
   setTitleViewer(undefined)
   setTitleViewer('A')
   scope = effectScope()
@@ -85,6 +88,51 @@ it('ignores an older mode response including its catalog notice', async () => {
   replies[0]!({ rows: [], hasSources: false, catalogError: 'notConfigured' })
   await nextTick()
   expect(home.catalogError.value).toBeUndefined()
+})
+
+it('keeps the core rows ready and ignores deferred genres from a previous mode', async () => {
+  const replies: ((value: { rows: GenreRow[] }) => void)[] = []
+  const coreRows: HomeRow[] = [
+    { id: 'trendingSeries', kind: 'top10', title: 'Top', items: [] },
+    { id: 'popularSeries', kind: 'posters', title: 'Popular', items: [] },
+    { id: 'onTheAir', kind: 'posters', title: 'On air', items: [] },
+  ]
+  mocks.getHome.mockResolvedValue({ rows: coreRows, hasSources: false })
+  mocks.getGenreRows.mockImplementation(
+    () => new Promise(resolve => replies.push(resolve)),
+  )
+  const mode = ref<'movies' | 'series'>('movies')
+  const home = scope.run(() => useHome(mode))!
+
+  await vi.waitFor(() => expect(replies).toHaveLength(1))
+  expect(home.status.value).toBe('ready')
+  expect(home.rows.value).toEqual(coreRows)
+  expect(home.genreRows.value).toEqual([])
+  mode.value = 'series'
+  await vi.waitFor(() => expect(replies).toHaveLength(2))
+  expect(mocks.getGenreRows.mock.calls[0]![1].signal.aborted).toBe(true)
+  expect(mocks.getGenreRows.mock.calls[1]![0]).toEqual({
+    mode: 'series',
+    language: 'en-US',
+    expectedProfileId: 'A',
+  })
+
+  const mystery: GenreRow = {
+    id: 'genre',
+    kind: 'posters',
+    title: 'home.genres.mystery',
+    genreId: '9648',
+    items: [],
+  }
+  replies[1]!({ rows: [mystery] })
+  replies[0]!({ rows: [{ ...mystery, genreId: '878' }] })
+  await vi.waitFor(() => expect(home.genreRows.value).toEqual([mystery]))
+  expect(withGenreRows(home.rows.value, home.genreRows.value, mode.value)).toEqual([
+    coreRows[0],
+    coreRows[1],
+    mystery,
+    coreRows[2],
+  ])
 })
 
 function continueRow(id: string) {

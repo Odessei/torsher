@@ -61,6 +61,10 @@ export const homeQuery = z.object({
   expectedProfileId: z.string().min(1).max(100).optional(),
 })
 
+export const homeGenresQuery = homeQuery
+  .pick({ language: true, expectedProfileId: true })
+  .extend({ mode: z.enum(['movies', 'series']) })
+
 // Серия в ряду 16:9: «S2E5 · Название», кадр серии или бэкдроп тайтла
 export const episodeCard = z
   .object({
@@ -96,6 +100,18 @@ export const catalogRow = z
     total: z.number().int().optional(),
   })
   .meta({ id: 'catalogRow' })
+
+export const genreRow = catalogRow
+  .extend({
+    id: z.literal('genre'),
+    kind: z.literal('posters'),
+    genreId: z.string(),
+  })
+  .meta({ id: 'genreRow' })
+
+export const homeGenreRows = z
+  .object({ rows: z.array(genreRow) })
+  .meta({ id: 'homeGenreRows' })
 
 // Раздача, которую сервер не узнал: тайтл указывают с витрины
 export const releaseCard = z
@@ -232,7 +248,7 @@ export const continueRow = z
   .meta({ id: 'continueRow' })
 
 export const homeRow = z
-  .union([continueRow, releasesRow, filesRow, catalogRow])
+  .union([continueRow, releasesRow, filesRow, catalogRow, genreRow])
   .meta({ id: 'homeRow' })
 
 export const homeResponse = z
@@ -247,6 +263,8 @@ export const homeResponse = z
   })
   .meta({ id: 'homeResponse' })
 
+export type HomeGenreMode = z.output<typeof homeGenresQuery>['mode']
+export type GenreRow = z.output<typeof genreRow>
 export type HomeMode = (typeof homeModes)[number]
 export type HomeRowId = (typeof homeRowIds)[number]
 export type TmdbHomeRowId = (typeof tmdbHomeRowIds)[number]
