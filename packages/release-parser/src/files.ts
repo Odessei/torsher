@@ -4,6 +4,7 @@ import type {
   ParsedRelease,
   ReleaseFile,
 } from './types.ts'
+import { classifyEpisodeNumbering } from './numbering.ts'
 import { parseRelease } from './parse.ts'
 import { isYearLike } from './rules/numbers.ts'
 import { tokenize } from './tokenize.ts'
@@ -100,6 +101,11 @@ function isExtraName(name: string) {
   }
   const label = (plain + name.slice(start)).trim()
   return EXTRA_PREFIX.test(label) || EXTRA_SUFFIX.test(label)
+}
+
+/** Классификация имени файла без наследования номера из папки и раздачи. */
+export function fileEpisodeNumbering(path: string) {
+  return classifyEpisodeNumbering(parseRelease(splitPath(path).name))
 }
 
 /** Сезон из ближайшей папки: `Season 1`, `Сезон 01`, `S01`, `1 сезон`. */

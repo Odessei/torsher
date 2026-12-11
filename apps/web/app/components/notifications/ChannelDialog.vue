@@ -1,7 +1,10 @@
 <script setup lang="ts">
-import type { NotificationChannel } from '@torsher/api-client'
+import type {
+  NotificationChannel,
+  PlaybackWebhookPreview,
+} from '@torsher/api-client'
 import type { ChannelKind } from '~/composables/useNotificationChannels'
-import { language } from '@torsher/i18n'
+import { language, resolveLanguage } from '@torsher/i18n'
 import { CircleAlertIcon, CircleCheckIcon } from '@lucide/vue'
 import { toTypedSchema } from '@vee-validate/zod'
 import { useForm } from 'vee-validate'
@@ -41,8 +44,10 @@ import {
   channelSecrets,
   notificationGroupOrder,
 } from '~/lib/notificationChannels'
+import { cn } from '~/lib/utils'
 import ChannelField from './ChannelField.vue'
 import TelegramChats from './TelegramChats.vue'
+import { api } from '~/services/api'
 
 const props = defineProps<{
   // Правка существующего канала; без него — новый
@@ -52,12 +57,41 @@ const props = defineProps<{
 const open = defineModel<boolean>('open', { required: true })
 
 const { t, locale } = useI18n()
-const { kinds, save, testDraft } = useNotificationChannels()
+const { kinds, save, testDraft, playbackDevices } = useNotificationChannels()
 
 const kind = ref<ChannelKind | null>(null)
 const formError = ref('')
 const testResult = ref<{ ok: boolean, kind?: string } | null>(null)
 const isTesting = ref(false)
+const playbackMode = ref(false)
+const playbackDeviceId = ref('')
+const playbackPreview = ref<PlaybackWebhookPreview>()
+const confirmedAddresses = ref(false)
+const isCheckingAddress = ref(false)
+let addressCheck = 0
+
+const playbackDevicesList = computed(() => playbackDevices?.value ?? [])
+function requiresAddressCheck(url: string | undefined) {
+  return (
+    !props.channel
+    || props.channel.config.approvalRequired === true
+    || props.channel.lastError?.kind === 'address_changed'
+    || Boolean(url?.trim())
+  )
+}
+const playbackConfirmation = computed(() =>
+  playbackPreview.value
+  && (!playbackPreview.value.addresses.length || confirmedAddresses.value)
+    ? playbackPreview.value.confirmation
+    : undefined,
+)
+
+function resetAddressCheck() {
+  addressCheck++
+  isCheckingAddress.value = false
+  playbackPreview.value = undefined
+  confirmedAddresses.value = false
+}
 
 const languages = Object.keys(language) as (keyof typeof language)[]
 const availableKinds = computed(() =>
@@ -109,7 +143,7 @@ const schema = toTypedSchema(
   z
     .object({
       name: z.string().trim().min(1, required).max(80),
-      language: z.enum(['ru_RU', 'en_US']),
+      language: z.enum(['ru_RU', 'en_US', 'zh_CN']),
       panelUrl: z.string().trim(),
       events: z.array(z.enum(notificationGroupOrder)),
       includeWarnings: z.boolean(),
@@ -129,6 +163,31 @@ const schema = toTypedSchema(
 
       if (!current)
         return
+
+      if (playbackMode.value) {
+        if (
+          !playbackDevicesList.value.some(
+            device => device.id === playbackDeviceId.value,
+          )
+        ) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['config', 'deviceId'],
+            message: required,
+          })
+        }
+
+        if (
+          requiresAddressCheck(values.config.url)
+          && !playbackConfirmation.value
+        ) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['config', 'url'],
+            message: t('panel.notifications.playback.confirmationRequired'),
+          })
+        }
+      }
 
       for (const field of channelRequired[current]) {
         const keep = keepsSavedSecret(current, field, values.config)
@@ -179,16 +238,25 @@ function configOf(target: ChannelKind, channel?: NotificationChannel) {
   return config
 }
 
-function start(target: ChannelKind) {
+function start(target: ChannelKind, playback = false) {
   kind.value = target
+  playbackMode.value = playback
+  playbackDeviceId.value = playback
+    ? String(props.channel?.config.deviceId ?? '')
+    : ''
+  resetAddressCheck()
   clearedSecrets.value = new Set()
   resetForm(
     {
       values: {
-        name: props.channel?.name ?? t(`panel.notifications.kinds.${target}`),
-        language:
-          props.channel?.language
-          ?? (locale.value === 'ru_RU' ? 'ru_RU' : 'en_US'),
+        name:
+          props.channel?.name
+          ?? t(
+            playback
+              ? 'panel.notifications.playback.kind'
+              : `panel.notifications.kinds.${target}`,
+          ),
+        language: props.channel?.language ?? resolveLanguage(locale.value),
         panelUrl: props.channel?.panelUrl ?? defaultPanelUrl(),
         events: props.channel?.events ?? ['problems', 'updates', 'follow'],
         includeWarnings: props.channel?.includeWarnings ?? false,
@@ -201,16 +269,57 @@ function start(target: ChannelKind) {
 }
 
 watch(open, (isOpen) => {
+  resetAddressCheck()
   if (!isOpen)
     return
 
   formError.value = ''
   testResult.value = null
   kind.value = null
+  playbackMode.value = false
 
   if (props.channel)
-    start(props.channel.kind)
+    start(props.channel.kind, props.channel.config.mode === 'playback')
 })
+
+watch(
+  () => values.config?.url,
+  () => {
+    resetAddressCheck()
+    if (playbackMode.value)
+      setFieldError('config.url', undefined)
+  },
+)
+
+async function checkAddress() {
+  resetAddressCheck()
+  const check = addressCheck
+  isCheckingAddress.value = true
+  try {
+    const preview = await withErrorMode('silent', () =>
+      api.notifications.previewPlaybackWebhookAddress({
+        id: props.channel?.id,
+        url: values.config?.url?.trim() || undefined,
+      }))
+
+    if (check === addressCheck) {
+      playbackPreview.value = preview
+      setFieldError('config.url', undefined)
+    }
+  }
+  catch {
+    if (check === addressCheck) {
+      setFieldError(
+        'config.url',
+        t('panel.notifications.playback.addressUnavailable'),
+      )
+    }
+  }
+  finally {
+    if (check === addressCheck)
+      isCheckingAddress.value = false
+  }
+}
 
 function toggleGroup(
   group: (typeof notificationGroupOrder)[number],
@@ -251,7 +360,13 @@ function bodyOf(formValues: typeof values) {
     language: formValues.language ?? 'en_US',
     panelUrl: formValues.panelUrl?.trim() || null,
     config,
-    events: formValues.events ?? [],
+    playback: playbackMode.value
+      ? {
+          deviceId: playbackDeviceId.value,
+          confirmation: playbackConfirmation.value,
+        }
+      : undefined,
+    events: playbackMode.value ? [] : (formValues.events ?? []),
     includeWarnings: formValues.includeWarnings ?? false,
     notifyResolved: formValues.notifyResolved ?? false,
   }
@@ -266,6 +381,13 @@ async function applyServerError(err: unknown) {
   for (const field of fields) {
     if (field === 'kind') {
       formError.value = t('panel.notifications.dialog.unknownKind')
+    }
+    else if (playbackMode.value && field === 'confirmation') {
+      resetAddressCheck()
+      setFieldError(
+        'config.url',
+        t('panel.notifications.playback.addressChanged'),
+      )
     }
     else {
       setFieldError(
@@ -367,7 +489,11 @@ const title = computed(() =>
     ? t('panel.notifications.dialog.editTitle')
     : kind.value
       ? t('panel.notifications.dialog.addKindTitle', {
-          kind: t(`panel.notifications.kinds.${kind.value}`),
+          kind: t(
+            playbackMode.value
+              ? 'panel.notifications.playback.kind'
+              : `panel.notifications.kinds.${kind.value}`,
+          ),
         })
       : t('panel.notifications.dialog.addTitle'),
 )
@@ -375,20 +501,32 @@ const title = computed(() =>
 
 <template>
   <Dialog v-model:open="open">
-    <DialogContent class="sm:max-w-[34rem]" :class="[dialogSheetClass]">
+    <DialogContent
+      :class="
+        cn(
+          dialogSheetClass,
+          'grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden sm:max-w-[34rem]',
+        )
+      "
+    >
       <DialogHeader class="text-left">
         <DialogTitle>{{ title }}</DialogTitle>
         <DialogDescription>
           {{
-            kind
-              ? t(`panel.notifications.kindHints.${kind}`)
-              : t("panel.notifications.dialog.chooseKind")
+            playbackMode
+              ? t("panel.notifications.playback.privacy")
+              : kind
+                ? t(`panel.notifications.kindHints.${kind}`)
+                : t("panel.notifications.dialog.chooseKind")
           }}
         </DialogDescription>
       </DialogHeader>
 
       <!-- Шаг 1: вид канала -->
-      <div v-if="!kind" class="grid gap-2.5 sm:grid-cols-2">
+      <div
+        v-if="!kind"
+        class="-m-1 grid min-h-0 content-start gap-2.5 overflow-y-auto p-1 sm:grid-cols-2"
+      >
         <button
           v-for="item in availableKinds"
           :key="item"
@@ -408,13 +546,28 @@ const title = computed(() =>
             t(`panel.notifications.kindShort.${item}`)
           }}</span>
         </button>
+        <button
+          v-if="playbackDevices"
+          type="button"
+          class="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-0.5 rounded-xl border border-input p-3.5 text-left outline-none hover:border-primary focus-visible:ring-2 focus-visible:ring-ring"
+          @click="start('webhook', true)"
+        >
+          <component
+            :is="channelIcons.webhook"
+            class="row-span-2 mt-0.5 size-4 text-muted-foreground"
+            aria-hidden="true"
+          />
+          <span class="text-[13.5px] font-medium">
+            {{ t("panel.notifications.playback.kind") }}
+          </span>
+        </button>
       </div>
 
       <!-- Шаг 2: настройки -->
       <form
         v-else
         id="channel-form"
-        class="grid gap-4"
+        class="-m-1 grid min-h-0 min-w-0 content-start gap-4 overflow-y-auto p-1"
         novalidate
         @submit="onSubmit"
       >
@@ -439,7 +592,88 @@ const title = computed(() =>
           </p>
         </div>
 
-        <template v-if="kind === 'telegram'">
+        <template v-if="playbackMode">
+          <div class="grid min-w-0 gap-2">
+            <Label for="channel-device">{{
+              t("panel.notifications.playback.device")
+            }}</Label>
+            <Select v-model="playbackDeviceId">
+              <SelectTrigger
+                id="channel-device"
+                class="w-full min-w-0 *:data-[slot=select-value]:block *:data-[slot=select-value]:min-w-0 *:data-[slot=select-value]:truncate"
+                :aria-invalid="Boolean(errors['config.deviceId'])"
+              >
+                <SelectValue
+                  :placeholder="t('panel.notifications.playback.chooseDevice')"
+                />
+              </SelectTrigger>
+              <SelectContent class="max-w-[var(--reka-select-trigger-width)]">
+                <SelectItem
+                  v-for="device in playbackDevicesList"
+                  :key="device.id"
+                  :value="device.id"
+                >
+                  {{ device.name }} · {{ device.id }}
+                </SelectItem>
+              </SelectContent>
+            </Select>
+            <p
+              v-if="errors['config.deviceId']"
+              class="text-[12.5px] text-destructive"
+            >
+              {{ errors["config.deviceId"] }}
+            </p>
+            <p
+              v-else-if="playbackDeviceId"
+              class="break-all font-mono text-[12.5px] text-muted-foreground"
+            >
+              {{ playbackDeviceId }}
+            </p>
+          </div>
+          <ChannelField
+            name="url"
+            :label="t('panel.notifications.fields.webhookUrl')"
+            :hint="t('panel.notifications.fields.webhookUrlHint')"
+            placeholder="https://"
+            secret
+            mono
+            v-bind="secretProps('url')"
+          >
+            <LoadingButton
+              type="button"
+              variant="outline"
+              class="justify-self-start"
+              :loading="isCheckingAddress"
+              :disabled="isSubmitting || isTesting"
+              @click="checkAddress"
+            >
+              {{ t("panel.notifications.playback.checkAddress") }}
+            </LoadingButton>
+            <label
+              v-if="playbackPreview?.addresses.length"
+              class="flex items-start gap-2.5 text-[13.5px]"
+            >
+              <Checkbox v-model="confirmedAddresses" class="mt-0.5" />
+              <span class="grid gap-0.5">
+                <span>{{
+                  t("panel.notifications.playback.confirmAddresses")
+                }}</span>
+                <span
+                  class="break-all font-mono text-[12.5px] text-muted-foreground"
+                >
+                  {{ playbackPreview.addresses.join(", ") }}
+                </span>
+              </span>
+            </label>
+            <CircleCheckIcon
+              v-else-if="playbackPreview"
+              class="size-4 text-success!"
+              aria-hidden="true"
+            />
+          </ChannelField>
+        </template>
+
+        <template v-else-if="kind === 'telegram'">
           <ChannelField
             name="token"
             :label="t('panel.notifications.fields.botToken')"
@@ -610,7 +844,7 @@ const title = computed(() =>
           </div>
         </template>
 
-        <fieldset class="grid gap-2.5">
+        <fieldset v-if="!playbackMode" class="grid gap-2.5">
           <legend class="mb-2 text-[13.5px] font-medium">
             {{ t("panel.notifications.fields.events") }}
           </legend>
@@ -651,16 +885,19 @@ const title = computed(() =>
           </template>
         </fieldset>
 
-        <div class="grid items-start gap-4 sm:grid-cols-2">
-          <div class="grid gap-2">
+        <div v-if="!playbackMode" class="grid items-start gap-4 sm:grid-cols-2">
+          <div class="grid min-w-0 gap-2">
             <Label for="channel-language">{{
               t("panel.notifications.fields.language")
             }}</Label>
             <Select v-model="lang">
-              <SelectTrigger id="channel-language" class="w-full">
+              <SelectTrigger
+                id="channel-language"
+                class="w-full min-w-0 *:data-[slot=select-value]:block *:data-[slot=select-value]:min-w-0 *:data-[slot=select-value]:truncate"
+              >
                 <SelectValue />
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent class="max-w-[var(--reka-select-trigger-width)]">
                 <SelectItem v-for="item in languages" :key="item" :value="item">
                   {{ language[item] }}
                 </SelectItem>
@@ -702,13 +939,19 @@ const title = computed(() =>
           <AlertTitle>
             {{
               testResult.ok
-                ? t("panel.notifications.test.ok")
-                : t(
-                  `panel.notifications.test.errors.${testResult.kind ?? "unavailable"}`,
+                ? t(
+                  playbackMode
+                    ? "panel.notifications.playback.testReceived"
+                    : "panel.notifications.test.ok",
                 )
+                : playbackMode && testResult.kind === "address_changed"
+                  ? t("panel.notifications.playback.addressChanged")
+                  : t(
+                    `panel.notifications.test.errors.${testResult.kind ?? "unavailable"}`,
+                  )
             }}
           </AlertTitle>
-          <AlertDescription v-if="testResult.ok">
+          <AlertDescription v-if="testResult.ok && !playbackMode">
             {{ t("panel.notifications.test.okText") }}
           </AlertDescription>
         </Alert>
@@ -719,7 +962,11 @@ const title = computed(() =>
           v-if="!channel"
           type="button"
           variant="ghost"
-          @click="kind = null"
+          @click="
+            kind = null;
+            playbackMode = false;
+            resetAddressCheck();
+          "
         >
           {{ t("panel.notifications.dialog.back") }}
         </Button>

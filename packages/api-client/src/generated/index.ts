@@ -5492,6 +5492,170 @@ export interface OpenFollowPickInput {
   intent?: "follow-ready";
 }
 
+export interface FollowEpisodeOrderInput {
+  savedOrderId: "custom" | string | null;
+  releaseGroup: string | null;
+  /** @pattern ^[a-f\d]{64}$ */
+  revision: string | null;
+  confirmation: {
+    releaseTitle: string;
+    /**
+     * @min 0
+     * @exclusiveMin true
+     * @max 9007199254740991
+     */
+    absolute: number;
+    /**
+     * @min 0
+     * @exclusiveMin true
+     * @max 9007199254740991
+     */
+    season: number;
+    /**
+     * @min 0
+     * @exclusiveMin true
+     * @max 9007199254740991
+     */
+    episode: number;
+  } | null;
+  orders:
+    | {
+        /** @pattern ^[a-f\d]{24}$ */
+        id: string;
+        name: string;
+      }[]
+    | null;
+}
+
+export interface FollowEpisodeOrderCatalogInput {
+  seasons: {
+    /**
+     * @min 1
+     * @max 999
+     */
+    number: number;
+    name: string;
+  }[];
+  episodes: {
+    /**
+     * @min 1
+     * @max 9999
+     */
+    number: number;
+    name: string;
+    airDate: string | null;
+  }[];
+}
+
+export interface PreviewFollowEpisodeOrderInput {
+  groupId: "custom" | string;
+  /**
+   * @minLength 1
+   * @maxLength 500
+   */
+  releaseTitle: string;
+  /**
+   * @min 1
+   * @max 999
+   */
+  season?: number;
+  /**
+   * @min 1
+   * @max 9999
+   */
+  episode?: number;
+}
+
+export interface UpdateFollowEpisodeOrderInput {
+  groupId: "custom" | string;
+  /**
+   * @minLength 1
+   * @maxLength 500
+   */
+  releaseTitle: string;
+  /**
+   * @min 1
+   * @max 999
+   */
+  season: number;
+  /**
+   * @min 1
+   * @max 9999
+   */
+  episode: number;
+  /**
+   * @min 0
+   * @exclusiveMin true
+   * @max 9007199254740991
+   */
+  tmdbEpisodeId: number;
+  /** @pattern ^[a-f\d]{64}$ */
+  revision: string | null;
+}
+
+export interface FollowEpisodeOrderReleasesInput {
+  status: "ready" | "no_indexers" | "unavailable";
+  items: {
+    title: string;
+    indexer: string;
+    publishedAt: string | null;
+    detailsUrl: string | null;
+  }[];
+}
+
+export interface FollowEpisodeOrderSavedInput {
+  groupId: "custom" | string;
+  /**
+   * @min 0
+   * @exclusiveMin true
+   * @max 9007199254740991
+   */
+  absolute: number;
+  /**
+   * @min 0
+   * @exclusiveMin true
+   * @max 9007199254740991
+   */
+  season: number;
+  /**
+   * @min 0
+   * @exclusiveMin true
+   * @max 9007199254740991
+   */
+  episode: number;
+}
+
+export interface FollowEpisodeOrderExampleInput {
+  groupId: "custom" | string;
+  /**
+   * @min 0
+   * @exclusiveMin true
+   * @max 9007199254740991
+   */
+  absolute: number;
+  /**
+   * @min 0
+   * @exclusiveMin true
+   * @max 9007199254740991
+   */
+  season: number;
+  /**
+   * @min 0
+   * @exclusiveMin true
+   * @max 9007199254740991
+   */
+  episode: number;
+  releaseGroup: string;
+  /**
+   * @min 0
+   * @exclusiveMin true
+   * @max 9007199254740991
+   */
+  tmdbEpisodeId: number;
+  name: string;
+  airDate: string | null;
+}
+
 export interface UpdateFollowInput {
   voicePolicy?: FollowVoicePolicyInput;
   /**
@@ -5983,6 +6147,10 @@ export interface FollowDetailsInput {
   lastSearchAt: string | null;
   nextSearchAt: string | null;
   searchRequested: boolean;
+  episodeOrder?: {
+    mode: "tmdb" | "custom";
+    releaseGroup: string;
+  } | null;
 }
 
 export interface FollowCandidateInput {
@@ -6291,7 +6459,7 @@ export interface ProfileInput {
     | "teal"
     | "amber"
     | "slate";
-  language: "ru_RU" | "en_US" | null;
+  language: "ru_RU" | "en_US" | "zh_CN" | null;
   hasPin: boolean;
   ageLimit: 6 | 12 | 16 | 18 | null;
   posterRatings: ("tmdb" | "imdb")[];
@@ -6319,7 +6487,7 @@ export interface CreateProfileInput {
     | "teal"
     | "amber"
     | "slate";
-  language?: "ru_RU" | "en_US" | null;
+  language?: "ru_RU" | "en_US" | "zh_CN" | null;
   ageLimit?: 6 | 12 | 16 | 18 | null;
   /** @maxItems 10 */
   posterRatings?: ("tmdb" | "imdb")[];
@@ -6342,7 +6510,7 @@ export interface UpdateProfileInput {
     | "teal"
     | "amber"
     | "slate";
-  language?: "ru_RU" | "en_US" | null;
+  language?: "ru_RU" | "en_US" | "zh_CN" | null;
   ageLimit?: 6 | 12 | 16 | 18 | null;
   /** @maxItems 10 */
   posterRatings?: ("tmdb" | "imdb")[];
@@ -7571,7 +7739,7 @@ export interface CreatePlaybackInput {
   addonSubtitles?: true;
   title?: PlaybackTitleInput;
   device?: DeviceProfileInput;
-  language?: "ru_RU" | "en_US";
+  language?: "ru_RU" | "en_US" | "zh_CN";
   /**
    * @min 0
    * @max 9999
@@ -7658,6 +7826,11 @@ export interface MediaInfoInput {
 export interface PlaybackInput {
   sessionId: string;
   /**
+   * @format uuid
+   * @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+   */
+  observationGeneration?: string;
+  /**
    * @min 0
    * @max 9007199254740991
    */
@@ -7702,6 +7875,45 @@ export interface PlaybackInput {
       toneMapping: "gpu" | "software" | null;
     } | null;
   } | null;
+}
+
+export interface PlaybackObservationInputInput {
+  /**
+   * @format uuid
+   * @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+   */
+  generation: string;
+  /**
+   * @format uuid
+   * @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+   */
+  playerId: string;
+  /**
+   * @min 0
+   * @exclusiveMin true
+   * @max 9007199254740991
+   */
+  sequence: number;
+  /**
+   * @format uuid
+   * @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+   */
+  previousSessionId?: string;
+  state: "playing" | "paused" | "stopped" | "completed";
+  reason?: "user_exit" | "replaced" | "error";
+}
+
+export interface PlaybackObservationResponseInput {
+  /**
+   * @format uuid
+   * @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+   */
+  sessionId?: string;
+  /**
+   * @format uuid
+   * @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+   */
+  renewGeneration?: string;
 }
 
 export interface PlaybackErrorInput {
@@ -7825,7 +8037,7 @@ export interface MineBootstrapInput {
    * @maxLength 100
    */
   profileId: string;
-  language: "ru_RU" | "en_US" | null;
+  language: "ru_RU" | "en_US" | "zh_CN" | null;
   timeZone: string;
   /**
    * @format date
@@ -9482,6 +9694,7 @@ export interface NotificationParamsInput {
   names?: {
     ru_RU?: string;
     en_US?: string;
+    zh_CN?: string;
   };
   episodes?: string;
   season?: number;
@@ -9583,6 +9796,28 @@ export type MarkNotificationsReadBodyInput =
       all: true;
     };
 
+export interface PlaybackWebhookAddressBodyInput {
+  /**
+   * @format uuid
+   * @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+   */
+  id?: string;
+  /**
+   * @minLength 1
+   * @maxLength 2048
+   */
+  url?: string;
+}
+
+export interface PlaybackWebhookPreviewInput {
+  /**
+   * @format uuid
+   * @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+   */
+  confirmation: string;
+  addresses: string[];
+}
+
 export type NotificationChannelConfigInput = Record<
   string,
   string | number | boolean | null
@@ -9596,10 +9831,22 @@ export interface NotificationChannelBodyInput {
    */
   name: string;
   enabled: boolean;
-  language: "ru_RU" | "en_US";
+  language: "ru_RU" | "en_US" | "zh_CN";
   /** @format uri */
   panelUrl?: string | null;
   config: NotificationChannelConfigInput;
+  playback?: {
+    /**
+     * @format uuid
+     * @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+     */
+    deviceId: string;
+    /**
+     * @format uuid
+     * @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+     */
+    confirmation?: string;
+  };
   /** @maxItems 5 */
   events: ("problems" | "updates" | "downloads" | "devices" | "follow")[];
   includeWarnings: boolean;
@@ -9611,7 +9858,7 @@ export interface NotificationChannelInput {
   kind: "telegram" | "webhook" | "ntfy" | "gotify" | "apprise" | "email";
   name: string;
   enabled: boolean;
-  language: "ru_RU" | "en_US";
+  language: "ru_RU" | "en_US" | "zh_CN";
   panelUrl?: string;
   config: NotificationChannelConfigInput;
   secrets: string[];
@@ -9629,6 +9876,14 @@ export interface NotificationChannelInput {
 export interface NotificationChannelListInput {
   kinds: ("telegram" | "webhook" | "ntfy" | "gotify" | "apprise" | "email")[];
   items: NotificationChannelInput[];
+  playbackDevices?: {
+    /**
+     * @format uuid
+     * @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+     */
+    id: string;
+    name: string;
+  }[];
 }
 
 export interface NotificationChannelEnabledBodyInput {
@@ -9648,10 +9903,22 @@ export interface NotificationChannelTestBodyInput {
    */
   name: string;
   enabled: boolean;
-  language: "ru_RU" | "en_US";
+  language: "ru_RU" | "en_US" | "zh_CN";
   /** @format uri */
   panelUrl?: string | null;
   config: NotificationChannelConfigInput;
+  playback?: {
+    /**
+     * @format uuid
+     * @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+     */
+    deviceId: string;
+    /**
+     * @format uuid
+     * @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+     */
+    confirmation?: string;
+  };
   /** @maxItems 5 */
   events: ("problems" | "updates" | "downloads" | "devices" | "follow")[];
   includeWarnings: boolean;
@@ -9667,7 +9934,8 @@ export interface NotificationChannelTestResultInput {
     | "rate_limited"
     | "unavailable"
     | "invalid_response"
-    | "invalid_config";
+    | "invalid_config"
+    | "address_changed";
   status?: number;
 }
 
@@ -9685,7 +9953,8 @@ export interface TelegramChatsInput {
     | "rate_limited"
     | "unavailable"
     | "invalid_response"
-    | "invalid_config";
+    | "invalid_config"
+    | "address_changed";
   chats: {
     id: string;
     title: string;
@@ -10772,7 +11041,7 @@ export interface ExportFileInput {
       | "teal"
       | "amber"
       | "slate";
-    language: "ru_RU" | "en_US" | null;
+    language: "ru_RU" | "en_US" | "zh_CN" | null;
     /**
      * @min -9007199254740991
      * @max 9007199254740991
@@ -11120,7 +11389,7 @@ export interface ExportFileInput {
        */
       name: string;
       enabled: boolean;
-      language: "ru_RU" | "en_US";
+      language: "ru_RU" | "en_US" | "zh_CN";
       /** @maxLength 2048 */
       panelUrl: string | null;
       config: Record<string, any>;
@@ -11790,7 +12059,7 @@ export interface ArrPreviewInput {
    * @maxLength 100
    */
   profileId: string;
-  language: "ru-RU" | "en-US";
+  language: "ru-RU" | "en-US" | "zh-CN";
 }
 
 export interface ArrPreviewStartedInput {
@@ -17326,6 +17595,170 @@ export interface OpenFollowPick {
   intent?: "follow-ready";
 }
 
+export interface FollowEpisodeOrder {
+  savedOrderId: "custom" | string | null;
+  releaseGroup: string | null;
+  /** @pattern ^[a-f\d]{64}$ */
+  revision: string | null;
+  confirmation: {
+    releaseTitle: string;
+    /**
+     * @min 0
+     * @exclusiveMin true
+     * @max 9007199254740991
+     */
+    absolute: number;
+    /**
+     * @min 0
+     * @exclusiveMin true
+     * @max 9007199254740991
+     */
+    season: number;
+    /**
+     * @min 0
+     * @exclusiveMin true
+     * @max 9007199254740991
+     */
+    episode: number;
+  } | null;
+  orders:
+    | {
+        /** @pattern ^[a-f\d]{24}$ */
+        id: string;
+        name: string;
+      }[]
+    | null;
+}
+
+export interface FollowEpisodeOrderCatalog {
+  seasons: {
+    /**
+     * @min 1
+     * @max 999
+     */
+    number: number;
+    name: string;
+  }[];
+  episodes: {
+    /**
+     * @min 1
+     * @max 9999
+     */
+    number: number;
+    name: string;
+    airDate: string | null;
+  }[];
+}
+
+export interface PreviewFollowEpisodeOrder {
+  groupId: "custom" | string;
+  /**
+   * @minLength 1
+   * @maxLength 500
+   */
+  releaseTitle: string;
+  /**
+   * @min 1
+   * @max 999
+   */
+  season?: number;
+  /**
+   * @min 1
+   * @max 9999
+   */
+  episode?: number;
+}
+
+export interface UpdateFollowEpisodeOrder {
+  groupId: "custom" | string;
+  /**
+   * @minLength 1
+   * @maxLength 500
+   */
+  releaseTitle: string;
+  /**
+   * @min 1
+   * @max 999
+   */
+  season: number;
+  /**
+   * @min 1
+   * @max 9999
+   */
+  episode: number;
+  /**
+   * @min 0
+   * @exclusiveMin true
+   * @max 9007199254740991
+   */
+  tmdbEpisodeId: number;
+  /** @pattern ^[a-f\d]{64}$ */
+  revision: string | null;
+}
+
+export interface FollowEpisodeOrderReleases {
+  status: "ready" | "no_indexers" | "unavailable";
+  items: {
+    title: string;
+    indexer: string;
+    publishedAt: string | null;
+    detailsUrl: string | null;
+  }[];
+}
+
+export interface FollowEpisodeOrderSaved {
+  groupId: "custom" | string;
+  /**
+   * @min 0
+   * @exclusiveMin true
+   * @max 9007199254740991
+   */
+  absolute: number;
+  /**
+   * @min 0
+   * @exclusiveMin true
+   * @max 9007199254740991
+   */
+  season: number;
+  /**
+   * @min 0
+   * @exclusiveMin true
+   * @max 9007199254740991
+   */
+  episode: number;
+}
+
+export interface FollowEpisodeOrderExample {
+  groupId: "custom" | string;
+  /**
+   * @min 0
+   * @exclusiveMin true
+   * @max 9007199254740991
+   */
+  absolute: number;
+  /**
+   * @min 0
+   * @exclusiveMin true
+   * @max 9007199254740991
+   */
+  season: number;
+  /**
+   * @min 0
+   * @exclusiveMin true
+   * @max 9007199254740991
+   */
+  episode: number;
+  releaseGroup: string;
+  /**
+   * @min 0
+   * @exclusiveMin true
+   * @max 9007199254740991
+   */
+  tmdbEpisodeId: number;
+  name: string;
+  airDate: string | null;
+}
+
 export interface UpdateFollow {
   voicePolicy?: FollowVoicePolicy;
   /**
@@ -17817,6 +18250,10 @@ export interface FollowDetails {
   lastSearchAt: string | null;
   nextSearchAt: string | null;
   searchRequested: boolean;
+  episodeOrder?: {
+    mode: "tmdb" | "custom";
+    releaseGroup: string;
+  } | null;
 }
 
 export interface FollowCandidate {
@@ -18125,7 +18562,7 @@ export interface Profile {
     | "teal"
     | "amber"
     | "slate";
-  language: "ru_RU" | "en_US" | null;
+  language: "ru_RU" | "en_US" | "zh_CN" | null;
   hasPin: boolean;
   ageLimit: 6 | 12 | 16 | 18 | null;
   posterRatings: ("tmdb" | "imdb")[];
@@ -18153,7 +18590,7 @@ export interface CreateProfile {
     | "teal"
     | "amber"
     | "slate";
-  language?: "ru_RU" | "en_US" | null;
+  language?: "ru_RU" | "en_US" | "zh_CN" | null;
   ageLimit?: 6 | 12 | 16 | 18 | null;
   /** @maxItems 10 */
   posterRatings?: ("tmdb" | "imdb")[];
@@ -18176,7 +18613,7 @@ export interface UpdateProfile {
     | "teal"
     | "amber"
     | "slate";
-  language?: "ru_RU" | "en_US" | null;
+  language?: "ru_RU" | "en_US" | "zh_CN" | null;
   ageLimit?: 6 | 12 | 16 | 18 | null;
   /** @maxItems 10 */
   posterRatings?: ("tmdb" | "imdb")[];
@@ -19405,7 +19842,7 @@ export interface CreatePlayback {
   addonSubtitles?: true;
   title?: PlaybackTitle;
   device?: DeviceProfile;
-  language?: "ru_RU" | "en_US";
+  language?: "ru_RU" | "en_US" | "zh_CN";
   /**
    * @min 0
    * @max 9999
@@ -19492,6 +19929,11 @@ export interface MediaInfo {
 export interface Playback {
   sessionId: string;
   /**
+   * @format uuid
+   * @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+   */
+  observationGeneration?: string;
+  /**
    * @min 0
    * @max 9007199254740991
    */
@@ -19536,6 +19978,45 @@ export interface Playback {
       toneMapping: "gpu" | "software" | null;
     } | null;
   } | null;
+}
+
+export interface PlaybackObservationInput {
+  /**
+   * @format uuid
+   * @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+   */
+  generation: string;
+  /**
+   * @format uuid
+   * @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+   */
+  playerId: string;
+  /**
+   * @min 0
+   * @exclusiveMin true
+   * @max 9007199254740991
+   */
+  sequence: number;
+  /**
+   * @format uuid
+   * @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+   */
+  previousSessionId?: string;
+  state: "playing" | "paused" | "stopped" | "completed";
+  reason?: "user_exit" | "replaced" | "error";
+}
+
+export interface PlaybackObservationResponse {
+  /**
+   * @format uuid
+   * @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+   */
+  sessionId?: string;
+  /**
+   * @format uuid
+   * @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+   */
+  renewGeneration?: string;
 }
 
 export interface PlaybackError {
@@ -19659,7 +20140,7 @@ export interface MineBootstrap {
    * @maxLength 100
    */
   profileId: string;
-  language: "ru_RU" | "en_US" | null;
+  language: "ru_RU" | "en_US" | "zh_CN" | null;
   timeZone: string;
   /**
    * @format date
@@ -21316,6 +21797,7 @@ export interface NotificationParams {
   names?: {
     ru_RU?: string;
     en_US?: string;
+    zh_CN?: string;
   };
   episodes?: string;
   season?: number;
@@ -21417,6 +21899,28 @@ export type MarkNotificationsReadBody =
       all: true;
     };
 
+export interface PlaybackWebhookAddressBody {
+  /**
+   * @format uuid
+   * @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+   */
+  id?: string;
+  /**
+   * @minLength 1
+   * @maxLength 2048
+   */
+  url?: string;
+}
+
+export interface PlaybackWebhookPreview {
+  /**
+   * @format uuid
+   * @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+   */
+  confirmation: string;
+  addresses: string[];
+}
+
 export type NotificationChannelConfig = Record<
   string,
   string | number | boolean | null
@@ -21430,10 +21934,22 @@ export interface NotificationChannelBody {
    */
   name: string;
   enabled: boolean;
-  language: "ru_RU" | "en_US";
+  language: "ru_RU" | "en_US" | "zh_CN";
   /** @format uri */
   panelUrl?: string | null;
   config: NotificationChannelConfig;
+  playback?: {
+    /**
+     * @format uuid
+     * @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+     */
+    deviceId: string;
+    /**
+     * @format uuid
+     * @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+     */
+    confirmation?: string;
+  };
   /** @maxItems 5 */
   events: ("problems" | "updates" | "downloads" | "devices" | "follow")[];
   includeWarnings: boolean;
@@ -21445,7 +21961,7 @@ export interface NotificationChannel {
   kind: "telegram" | "webhook" | "ntfy" | "gotify" | "apprise" | "email";
   name: string;
   enabled: boolean;
-  language: "ru_RU" | "en_US";
+  language: "ru_RU" | "en_US" | "zh_CN";
   panelUrl?: string;
   config: NotificationChannelConfig;
   secrets: string[];
@@ -21463,6 +21979,14 @@ export interface NotificationChannel {
 export interface NotificationChannelList {
   kinds: ("telegram" | "webhook" | "ntfy" | "gotify" | "apprise" | "email")[];
   items: NotificationChannel[];
+  playbackDevices?: {
+    /**
+     * @format uuid
+     * @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+     */
+    id: string;
+    name: string;
+  }[];
 }
 
 export interface NotificationChannelEnabledBody {
@@ -21482,10 +22006,22 @@ export interface NotificationChannelTestBody {
    */
   name: string;
   enabled: boolean;
-  language: "ru_RU" | "en_US";
+  language: "ru_RU" | "en_US" | "zh_CN";
   /** @format uri */
   panelUrl?: string | null;
   config: NotificationChannelConfig;
+  playback?: {
+    /**
+     * @format uuid
+     * @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+     */
+    deviceId: string;
+    /**
+     * @format uuid
+     * @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+     */
+    confirmation?: string;
+  };
   /** @maxItems 5 */
   events: ("problems" | "updates" | "downloads" | "devices" | "follow")[];
   includeWarnings: boolean;
@@ -21501,7 +22037,8 @@ export interface NotificationChannelTestResult {
     | "rate_limited"
     | "unavailable"
     | "invalid_response"
-    | "invalid_config";
+    | "invalid_config"
+    | "address_changed";
   status?: number;
 }
 
@@ -21519,7 +22056,8 @@ export interface TelegramChats {
     | "rate_limited"
     | "unavailable"
     | "invalid_response"
-    | "invalid_config";
+    | "invalid_config"
+    | "address_changed";
   chats: {
     id: string;
     title: string;
@@ -22606,7 +23144,7 @@ export interface ExportFile {
       | "teal"
       | "amber"
       | "slate";
-    language: "ru_RU" | "en_US" | null;
+    language: "ru_RU" | "en_US" | "zh_CN" | null;
     /**
      * @min -9007199254740991
      * @max 9007199254740991
@@ -22954,7 +23492,7 @@ export interface ExportFile {
        */
       name: string;
       enabled: boolean;
-      language: "ru_RU" | "en_US";
+      language: "ru_RU" | "en_US" | "zh_CN";
       /** @maxLength 2048 */
       panelUrl: string | null;
       config: Record<string, any>;
@@ -23624,7 +24162,7 @@ export interface ArrPreview {
    * @maxLength 100
    */
   profileId: string;
-  language: "ru-RU" | "en-US";
+  language: "ru-RU" | "en-US" | "zh-CN";
 }
 
 export interface ArrPreviewStarted {
@@ -23810,11 +24348,15 @@ export type CreateNotificationChannelError =
   | MessageResponse
   | NotificationChannelConfigError;
 
+export type PreviewPlaybackWebhookAddressError =
+  MessageResponse | NotificationChannelConfigError;
+
 export type UpdateNotificationChannelError =
   | MessageResponse
   | NotificationChannelConfigError;
 
-export type SetNotificationChannelEnabledError = MessageResponse;
+export type SetNotificationChannelEnabledError =
+  MessageResponse | NotificationChannelConfigError;
 
 export type DeleteNotificationChannelError = MessageResponse;
 
@@ -24617,6 +25159,8 @@ export type GetPlaybackError = MessageResponse;
 
 export type DeletePlaybackError = MessageResponse;
 
+export type PostPlaybackObservationError = MessageResponse;
+
 export type PostPlaybackErrorError = MessageResponse;
 
 export type PostPlaybackSubtitleSearchError = MessageResponse;
@@ -24659,6 +25203,18 @@ export type GetFollowError = MessageResponse;
 export type UpdateFollowError = MessageResponse;
 
 export type DeleteFollowError = MessageResponse;
+
+export type GetFollowEpisodeOrderError = MessageResponse;
+
+export type PutFollowEpisodeOrderError = MessageResponse;
+
+export type DeleteFollowEpisodeOrderError = MessageResponse;
+
+export type GetFollowEpisodeOrderReleasesError = MessageResponse;
+
+export type PostFollowEpisodeOrderPreviewError = MessageResponse;
+
+export type GetFollowEpisodeOrderCatalogError = MessageResponse;
 
 export type GetFollowCandidatesError = MessageResponse;
 
@@ -25621,6 +26177,26 @@ export class Api<
     ) =>
       this.request<NotificationChannel, CreateNotificationChannelError>({
         path: `/api/notifications/channels`,
+        method: "POST",
+        body: data,
+        type: ContentType.Json,
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags Notifications
+     * @name PreviewPlaybackWebhookAddress
+     * @request POST:/api/notifications/channels/playback/preview
+     */
+    previewPlaybackWebhookAddress: (
+      data: PlaybackWebhookAddressBodyInput,
+      params: RequestParams = {},
+    ) =>
+      this.request<PlaybackWebhookPreview, PreviewPlaybackWebhookAddressError>({
+        path: `/api/notifications/channels/playback/preview`,
         method: "POST",
         body: data,
         type: ContentType.Json,
@@ -31602,6 +32178,27 @@ export class Api<
      * No description
      *
      * @tags Playback
+     * @name PostPlaybackObservation
+     * @request POST:/api/playback/{id}/observation
+     */
+    postPlaybackObservation: (
+      id: string,
+      data: PlaybackObservationInputInput,
+      params: RequestParams = {},
+    ) =>
+      this.request<PlaybackObservationResponse, PostPlaybackObservationError>({
+        path: `/api/playback/${id}/observation`,
+        method: "POST",
+        body: data,
+        type: ContentType.Json,
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags Playback
      * @name PostPlaybackError
      * @request POST:/api/playback/{id}/error
      */
@@ -31889,6 +32486,124 @@ export class Api<
       this.request<MessageResponse, DeleteFollowError>({
         path: `/api/follows/${id}`,
         method: "DELETE",
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags Follow
+     * @name GetFollowEpisodeOrder
+     * @request GET:/api/follows/{id}/episode-order
+     */
+    getFollowEpisodeOrder: (id: string, params: RequestParams = {}) =>
+      this.request<FollowEpisodeOrder, GetFollowEpisodeOrderError>({
+        path: `/api/follows/${id}/episode-order`,
+        method: "GET",
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags Follow
+     * @name PutFollowEpisodeOrder
+     * @request PUT:/api/follows/{id}/episode-order
+     */
+    putFollowEpisodeOrder: (
+      id: string,
+      data: UpdateFollowEpisodeOrderInput,
+      params: RequestParams = {},
+    ) =>
+      this.request<FollowEpisodeOrderSaved, PutFollowEpisodeOrderError>({
+        path: `/api/follows/${id}/episode-order`,
+        method: "PUT",
+        body: data,
+        type: ContentType.Json,
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags Follow
+     * @name DeleteFollowEpisodeOrder
+     * @request DELETE:/api/follows/{id}/episode-order
+     */
+    deleteFollowEpisodeOrder: (id: string, params: RequestParams = {}) =>
+      this.request<MessageResponse, DeleteFollowEpisodeOrderError>({
+        path: `/api/follows/${id}/episode-order`,
+        method: "DELETE",
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags Follow
+     * @name GetFollowEpisodeOrderReleases
+     * @request GET:/api/follows/{id}/episode-order/releases
+     */
+    getFollowEpisodeOrderReleases: (id: string, params: RequestParams = {}) =>
+      this.request<
+        FollowEpisodeOrderReleases,
+        GetFollowEpisodeOrderReleasesError
+      >({
+        path: `/api/follows/${id}/episode-order/releases`,
+        method: "GET",
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags Follow
+     * @name PostFollowEpisodeOrderPreview
+     * @request POST:/api/follows/{id}/episode-order/preview
+     */
+    postFollowEpisodeOrderPreview: (
+      id: string,
+      data: PreviewFollowEpisodeOrderInput,
+      params: RequestParams = {},
+    ) =>
+      this.request<
+        FollowEpisodeOrderExample,
+        PostFollowEpisodeOrderPreviewError
+      >({
+        path: `/api/follows/${id}/episode-order/preview`,
+        method: "POST",
+        body: data,
+        type: ContentType.Json,
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags Follow
+     * @name GetFollowEpisodeOrderCatalog
+     * @request GET:/api/follows/{id}/episode-order/catalog
+     */
+    getFollowEpisodeOrderCatalog: (
+      id: string,
+      query?: {
+        season?: number;
+      },
+      params: RequestParams = {},
+    ) =>
+      this.request<
+        FollowEpisodeOrderCatalog,
+        GetFollowEpisodeOrderCatalogError
+      >({
+        path: `/api/follows/${id}/episode-order/catalog`,
+        method: "GET",
+        query: query,
         format: "json",
         ...params,
       }),

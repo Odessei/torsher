@@ -63,13 +63,13 @@ const main = computed<RailItem[]>(() => [
   },
 ])
 
-// Внизу — действия аккаунта и сведения о витрине
+// Внизу — вход в комнату, действия аккаунта и сведения о витрине
 const bottom = computed<RailItem[]>(() => {
   const actions: RailItem[] = session.guest
     ? [
         {
           id: 'guestRequests',
-          icon: 'mine',
+          icon: 'requests',
           label: t('guest.myRequests'),
           path: '/guest/requests',
         },
@@ -90,17 +90,17 @@ const bottom = computed<RailItem[]>(() => {
       ]
 
   return [
-    ...actions,
     ...(roomSupported()
       ? [
           {
             id: 'watchTogether' as const,
-            icon: 'play' as const,
+            icon: 'watchTogether' as const,
             label: t('watchTogether.join'),
             path: '/watch-together',
           },
         ]
       : []),
+    ...actions,
     { id: 'about', icon: 'about', label: t('common.about'), path: '/about' },
   ]
 })
