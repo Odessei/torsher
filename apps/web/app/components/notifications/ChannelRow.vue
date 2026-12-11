@@ -37,6 +37,7 @@ const emit = defineEmits<{
 }>()
 
 const { t, locale } = useI18n()
+const playback = computed(() => props.channel.config.mode === 'playback')
 
 const groups = computed(() => {
   const selected = notificationGroupOrder.filter(group =>
@@ -63,21 +64,24 @@ const groups = computed(() => {
     <span class="grid min-w-0 gap-0.5">
       <span class="truncate font-medium">{{ channel.name }}</span>
       <span class="truncate text-[12.5px] text-muted-foreground">
-        {{ t(`panel.notifications.kinds.${channel.kind}`) }} · {{ groups }}
+        <template v-if="playback">{{
+          t("panel.notifications.playback.kind")
+        }}</template>
+        <template v-else>{{ t(`panel.notifications.kinds.${channel.kind}`) }} ·
+          {{ groups }}</template>
       </span>
       <span
         v-if="channel.lastError"
-        class="inline-flex items-center gap-1 text-[12.5px] text-destructive tabular-nums"
+        class="inline-flex items-start gap-1 text-[12.5px] text-destructive tabular-nums"
         :title="formatDateTime(channel.lastError.at, locale)"
       >
-        <CircleAlertIcon
-          class="size-3.5 shrink-0 -translate-y-px"
-          aria-hidden="true"
-        />
+        <CircleAlertIcon class="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
         {{
           t("panel.notifications.failing", {
             reason: t(
-              `panel.notifications.test.errors.${channel.lastError.kind}`,
+              channel.lastError.kind === "address_changed"
+                ? "panel.notifications.playback.addressChanged"
+                : `panel.notifications.test.errors.${channel.lastError.kind}`,
             ),
           })
         }}

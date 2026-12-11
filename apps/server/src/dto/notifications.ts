@@ -103,7 +103,11 @@ export const notificationParams = attentionItem.shape.params
     // события и серии строкой («S1E10, S2E1–E2», у фильма пусто)
     titleId: z.string().optional(),
     names: z
-      .object({ ru_RU: z.string().optional(), en_US: z.string().optional() })
+      .object({
+        ru_RU: z.string().optional(),
+        en_US: z.string().optional(),
+        zh_CN: z.string().optional(),
+      })
       .optional(),
     episodes: z.string().optional(),
     season: z.number().optional(),
@@ -175,6 +179,25 @@ export const markReadBody = z
   ])
   .meta({ id: 'markNotificationsReadBody' })
 
+const playbackWebhookInput = z.object({
+  deviceId: z.uuid(),
+  confirmation: z.uuid().optional(),
+})
+
+export const playbackWebhookPreviewInput = z
+  .object({
+    id: z.uuid().optional(),
+    url: z.string().trim().min(1).max(2048).optional(),
+  })
+  .meta({ id: 'playbackWebhookAddressBody' })
+
+export const playbackWebhookPreview = z
+  .object({
+    confirmation: z.uuid(),
+    addresses: z.array(z.string()),
+  })
+  .meta({ id: 'playbackWebhookPreview' })
+
 export const channelConfig = z
   .record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()]))
   .meta({ id: 'notificationChannelConfig' })
@@ -188,6 +211,7 @@ const channelFields = {
   panelUrl: z.url({ protocol: /^https?$/ }).nullish(),
   // Секретное поле пустое при правке — оставить сохранённое
   config: channelConfig,
+  playback: playbackWebhookInput.optional(),
   events: z.array(z.enum(notificationGroups)).max(notificationGroups.length),
   includeWarnings: z.boolean(),
   notifyResolved: z.boolean(),
@@ -222,6 +246,9 @@ export const channelList = z
     // Виды каналов этой сборки
     kinds: z.array(z.enum(notificationChannelKinds)),
     items: z.array(channelResponse),
+    playbackDevices: z
+      .array(z.object({ id: z.uuid(), name: z.string() }))
+      .optional(),
   })
   .meta({ id: 'notificationChannelList' })
 

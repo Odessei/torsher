@@ -21,4 +21,14 @@ export const tvMessages = {
       rotateLandscape: 'Горизонтальный режим',
     },
   },
+  zh_CN: {
+    ...messages.zh_CN,
+    playerDisplay: {
+      fullscreen: '全屏',
+      exitFullscreen: '退出全屏',
+      fullscreenUnavailable: '无法切换全屏模式',
+      rotatePortrait: '竖屏模式',
+      rotateLandscape: '横屏模式',
+    },
+  },
 }

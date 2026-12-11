@@ -7,6 +7,7 @@ import type {
   MessageResponse,
   Playback,
   PlaybackErrorInput,
+  PlaybackObservationResponse,
   PlaybackTitleInput,
   SubtitleApplyInputInput,
   SubtitleCues,
@@ -146,6 +147,18 @@ const russianCues = [
     start: FOOTAGE_AT + 10,
     end: FOOTAGE_AT + 17,
     text: 'К утру будем на месте.',
+  },
+]
+const chineseCues = [
+  {
+    start: FOOTAGE_AT,
+    end: FOOTAGE_AT + 6,
+    text: '这条路通向村子。',
+  },
+  {
+    start: FOOTAGE_AT + 10,
+    end: FOOTAGE_AT + 17,
+    text: '我们天亮前应该能到。',
   },
 ]
 
@@ -394,8 +407,13 @@ post<Playback, CreatePlaybackInput>('/api/playback', ({ body }) => {
       : null,
     subtitleSearch: {
       providers: ['opensubtitles'],
-      languages: ['en', 'ru'],
-      defaultLanguage: currentProfile().language === 'en_US' ? 'en' : 'ru',
+      languages: ['en', 'ru', 'zh-cn'],
+      defaultLanguage:
+        currentProfile().language === 'ru_RU'
+          ? 'ru'
+          : currentProfile().language === 'zh_CN'
+            ? 'zh-cn'
+            : 'en',
       canRemove: true,
     },
     audioSwitch: 'platform',
@@ -450,6 +468,9 @@ post<MessageResponse, PlaybackErrorInput>(
   () => NO_CONTENT,
 )
 
+// The public demo never issues an observation grant or sends webhooks.
+post<PlaybackObservationResponse>('/api/playback/:id/observation', () => ({}))
+
 get<SubtitleCues>(
   '/api/playback/:id/subtitles/:trackId',
   ({ params, query }) => {
@@ -460,7 +481,12 @@ get<SubtitleCues>(
     if (!track)
       throw new DemoError(404, { message: 'Subtitle track not found' })
     const from = Number(query.get('from') ?? 0)
-    const cues = track.language === 'ru' ? russianCues : subtitleCues
+    const cues
+      = track.language === 'ru'
+        ? russianCues
+        : track.language === 'zh-cn'
+          ? chineseCues
+          : subtitleCues
     return { cues: cues.filter(cue => cue.end > from), done: true }
   },
 )

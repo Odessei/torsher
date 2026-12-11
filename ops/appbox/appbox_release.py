@@ -258,8 +258,8 @@ def verified_tv_changes(root, repo, sha, mounts, changes):
     return git_changes(root, repo, revision, sha)
 
 
-def runtime_guard(mounts, changes, tv_changes=None):
-    if any(path.startswith("apps/server/src/db/") for path in changes):
+def runtime_guard(mounts, changes, tv_changes=None, *, database_reviewed=False):
+    if not database_reviewed and any(path.startswith("apps/server/src/db/") for path in changes):
         raise Hold("database_change_requires_review")
     if any(path.startswith("ops/appbox/compose.") for path in changes):
         raise Hold("dependency_group_requires_review")
@@ -464,7 +464,7 @@ def playback_allows_release(name, mode, sha, retry, journal):
     return True
 
 
-def deploy(github, settings, root, journal, mode):
+def deploy(github, settings, root, journal, mode, reviewed_database_transition=None):
     marker = root / "transaction.json"
     hold = root / "held.json"
     retry = root / "viewing-retry.json"
@@ -480,6 +480,10 @@ def deploy(github, settings, root, journal, mode):
     sha = github.main()
     if sha == old:
         return "current"
+    if reviewed_database_transition is not None and (
+        mode != "manual" or reviewed_database_transition != (old, sha)
+    ):
+        raise Hold("reviewed_database_transition_mismatch")
     if hold.exists() and json.loads(hold.read_text())["revision"] == sha:
         raise Hold("held_after_rollback")
     if mode == "auto" and retry.exists():
@@ -492,7 +496,10 @@ def deploy(github, settings, root, journal, mode):
         return "viewing_deferred"
     changes = git_changes(root, settings["repository"], old, sha)
     tv_changes = verified_tv_changes(root, settings["repository"], sha, container["Mounts"], changes)
-    runtime_guard(container["Mounts"], changes, tv_changes)
+    runtime_guard(container["Mounts"], changes, tv_changes,
+                  database_reviewed=reviewed_database_transition is not None)
+    if reviewed_database_transition is not None:
+        journal.write("release_database_transition_reviewed", previousRevision=old, revision=sha)
     stage = root / sha
     stage.mkdir(mode=0o700, exist_ok=True)
     record = load_package(github, artifact, sha, stage)
@@ -534,8 +541,13 @@ def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--settings", required=True, type=Path)
+    parser.add_argument("--reviewed-database-transition", nargs=2, metavar=("FROM_SHA", "TO_SHA"),
+                        help="allow a reviewed database transition in a manual release")
     parser.add_argument("mode", choices=("prepare", "auto", "apply", "manual"))
     args = parser.parse_args()
+    transition = args.reviewed_database_transition
+    if transition and (args.mode != "manual" or not all(SHA.fullmatch(sha) for sha in transition)):
+        parser.error("--reviewed-database-transition requires manual mode and two full SHAs")
     if args.mode == "apply" and not release_window():
         print("outside_scheduled_window")
         return 0
@@ -553,7 +565,8 @@ def main():
             if args.mode in ("auto", "prepare"):
                 locking |= fcntl.LOCK_NB
             fcntl.flock(lock, locking)
-            decision = deploy(github, settings, root, journal, args.mode)
+            decision = deploy(github, settings, root, journal, args.mode,
+                              tuple(transition) if transition else None)
             success = decision != "rolled_back"
         except BlockingIOError:
             decision, success = "another_release_is_running", True

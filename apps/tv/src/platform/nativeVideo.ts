@@ -1,11 +1,46 @@
 import type { NativeVideoState, PlayerSnapshot } from '../lib/nativeVideo.ts'
 import type { PlayerCommand } from './android.ts'
+import type { Ref } from 'vue'
+import { shallowRef } from 'vue'
 import {
   applySnapshot,
   currentTimeOf,
   INITIAL_SNAPSHOT,
+  seekingOf,
 } from '../lib/nativeVideo.ts'
-import { onPlayerState, postPlayer } from './android.ts'
+import {
+  hasWatchTogetherBridge,
+  onPlayerState,
+  postPlayer,
+} from './android.ts'
+
+const observedSources = new WeakMap<HTMLVideoElement, PlayerSnapshot>()
+const sourceLoaders = new WeakMap<
+  HTMLVideoElement,
+  (url: string, hls?: boolean) => void
+>()
+const clockOffsets = new WeakMap<HTMLVideoElement, Ref<number | undefined>>()
+let nextSourceId = 0
+
+/** Only Media3 snapshots for the currently attached source may prove playback. */
+export function nativePlaybackSnapshot(el: HTMLVideoElement) {
+  return observedSources.get(el)
+}
+
+export function nativeClockOffset(el: HTMLVideoElement) {
+  return clockOffsets.get(el)?.value
+}
+
+export function setNativeVideoSource(
+  el: HTMLVideoElement,
+  url: string,
+  hls: boolean,
+) {
+  const load = sourceLoaders.get(el)
+  if (load)
+    load(url, hls)
+  else el.src = url
+}
 
 interface AudioTrackLike {
   id: string
@@ -38,11 +73,33 @@ export function attachNativeVideo(el: HTMLVideoElement): () => void {
     paused: true,
   }
   let source = ''
+  let sourceId: string | undefined
+  let nextSeekId = 0
   let rate = 1
   let defaultRate = 1
   let audioTracks: AudioTrackLike[] = []
 
   const send = (command: PlayerCommand) => postPlayer(command)
+  const clockOffset = shallowRef<number>()
+  clockOffsets.set(el, clockOffset)
+
+  function loadSource(value: string, hls?: boolean) {
+    source = value ? new URL(value, location.href).href : ''
+    sourceId = source ? String(++nextSourceId) : undefined
+    observedSources.delete(el)
+    clockOffset.value = undefined
+    state.snapshot = INITIAL_SNAPSHOT
+    state.receivedAt = performance.now()
+    state.pendingSeek = undefined
+    state.pendingSeekId = undefined
+    state.paused = true
+    if (hasWatchTogetherBridge)
+      rate = 1
+    audioTracks = []
+    if (source)
+      send({ type: 'player.load', url: source, sourceId, ...(hls && { hls }) })
+  }
+  sourceLoaders.set(el, loadSource)
 
   function tracksOf(snapshot: PlayerSnapshot) {
     return snapshot.audio.map((track, index): AudioTrackLike => ({
@@ -64,27 +121,30 @@ export function attachNativeVideo(el: HTMLVideoElement): () => void {
   const own: PropertyDescriptorMap = {
     src: {
       get: () => source,
-      set: (value: string) => {
-        source = value ? new URL(value, location.href).href : ''
-        if (source)
-          send({ type: 'player.load', url: source })
-      },
+      set: (value: string) => loadSource(value),
     },
     currentSrc: { get: () => source },
     currentTime: {
       get: () => currentTimeOf(state, performance.now()),
       set: (value: number) => {
         state.pendingSeek = value
-        send({ type: 'player.seek', time: value })
+        state.pendingSeekId = hasWatchTogetherBridge ? ++nextSeekId : undefined
+        send({ type: 'player.seek', time: value, seekId: state.pendingSeekId })
       },
     },
     duration: { get: () => state.snapshot.duration ?? Number.NaN },
     paused: { get: () => state.paused },
     ended: { get: () => state.snapshot.ended },
-    readyState: { get: () => state.snapshot.readyState },
+    seeking: { get: () => seekingOf(state) },
+    readyState: {
+      get: () =>
+        seekingOf(state)
+          ? Math.min(2, state.snapshot.readyState)
+          : state.snapshot.readyState,
+    },
     buffered: {
       get: () =>
-        state.pendingSeek !== undefined
+        state.pendingSeek !== undefined || seekingOf(state)
           ? timeRanges(0, 0)
           : timeRanges(
               currentTimeOf(state, performance.now()),
@@ -94,6 +154,8 @@ export function attachNativeVideo(el: HTMLVideoElement): () => void {
     playbackRate: {
       get: () => rate,
       set: (value: number) => {
+        if (hasWatchTogetherBridge && rate === value)
+          return
         rate = value
         send({ type: 'player.rate', rate: value })
       },
@@ -130,7 +192,7 @@ export function attachNativeVideo(el: HTMLVideoElement): () => void {
     removeAttribute: {
       value: (name: string) => {
         if (name === 'src')
-          source = ''
+          loadSource('')
         HTMLElement.prototype.removeAttribute.call(el, name)
       },
     },
@@ -140,6 +202,18 @@ export function attachNativeVideo(el: HTMLVideoElement): () => void {
     Object.defineProperty(el, name, { configurable: true, ...descriptor })
 
   onPlayerState((snapshot) => {
+    if (
+      (hasWatchTogetherBridge || snapshot.sourceId)
+      && snapshot.sourceId !== sourceId
+    ) {
+      return
+    }
+
+    const previous = state.snapshot
+    if (sourceId && snapshot.sourceId === sourceId)
+      observedSources.set(el, snapshot)
+    clockOffset.value = snapshot.tsOffset ?? undefined
+
     applySnapshot(state, snapshot, performance.now())
 
     if (
@@ -149,7 +223,14 @@ export function attachNativeVideo(el: HTMLVideoElement): () => void {
       audioTracks = tracksOf(snapshot)
     }
 
-    for (const name of snapshot.events) el.dispatchEvent(new Event(name))
+    for (const name of snapshot.events) {
+      if (name !== 'seeked' || state.pendingSeekId === undefined)
+        el.dispatchEvent(new Event(name))
+    }
+    if (previous.foreground !== snapshot.foreground)
+      el.dispatchEvent(new Event('nativevisibilitychange'))
+    if (previous.tsOffset !== snapshot.tsOffset)
+      el.dispatchEvent(new Event('nativeclockchange'))
   })
 
   // Видео рисуется под страницей: фон плеера и страницы прозрачный
@@ -157,6 +238,9 @@ export function attachNativeVideo(el: HTMLVideoElement): () => void {
 
   return () => {
     onPlayerState(undefined)
+    observedSources.delete(el)
+    sourceLoaders.delete(el)
+    clockOffsets.delete(el)
     send({ type: 'player.stop' })
     document.documentElement.classList.remove('native-video')
 

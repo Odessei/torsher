@@ -7,7 +7,7 @@
 
 services:
   torsher:
-    image: ghcr.io/torsher-app/torsher:latest@sha256:d0ce744a4b436d0e043a79a3dc07d9103073a264a4f34c53419eb95b47fe5980
+    image: ghcr.io/torsher-app/torsher:latest@sha256:c77331d73fe7416c33fb5bd5aa4814699a190ed2639de0d1df375667e3117baa
     container_name: torsher
     restart: unless-stopped
     ports:
@@ -56,7 +56,7 @@ services:
   # the indexers you are allowed to use. The Torsher setup wizard finds it
   # at http://prowlarr:9696 and asks only for its API key
   prowlarr:
-    image: lscr.io/linuxserver/prowlarr:latest@sha256:5411875d60114c4cedeb0a681b531da790b22e1901d7b15563a742dccea6e628
+    image: lscr.io/linuxserver/prowlarr:latest@sha256:425932f2e287921add8ce5378730de5120e4375f697006d948f1cd6abc209f67
     container_name: prowlarr
     restart: unless-stopped
     profiles: [prowlarr]
