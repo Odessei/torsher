@@ -311,6 +311,8 @@
     "errors": {
       "noSources": "没有合适的资源。打开“源”并自行选择资源。",
       "notPlayable": "无法打开这些资源：没有可用节点或找不到该剧集。请在“源”中尝试其他资源。",
+      "sourceUnavailable": "来源未提供种子文件。请尝试其他资源。",
+      "sourceConflict": "此资源已从其他 Tracker 添加。请在“下载”中打开它，或选择其他资源。",
       "gone": "该资源已不在搜索结果中。请刷新源。",
       "engine": "种子引擎不可用。请在控制面板中检查服务器。",
       "unauthorized": "请在此服务器上登录控制面板，然后重新打开该作品。",
@@ -322,7 +324,12 @@
     "count": "{n} 个资源",
     "updatedNow": "刚刚更新",
     "updated": "{n} 分钟前更新",
-    "failed": "索引器无响应：{total} 个中有 {failed} 个",
+    "indexerWarnings": {
+      "timeout": "超时：{n}",
+      "paused": "已暂停：{n}",
+      "skipped": "已跳过：{n}",
+      "error": "来源错误：{n}"
+    },
     "refresh": "刷新",
     "seeders": "{n} 个做种",
     "perEpisode": "每集 {size}",
@@ -578,6 +585,7 @@
     "changeServer": "更换服务器"
   },
   "settings": {
+    "playerProfile": "播放设置",
     "title": "设置",
     "device": "此设备",
     "deviceNote": "保存在此电视上，对所有用户相同",
@@ -676,6 +684,10 @@
         "title": "播放器无法打开此文件",
         "text": "文件可能已损坏，或编码方式播放器无法读取。请重试或选择其他源。"
       },
+      "audio": {
+        "title": "无法播放音频",
+        "text": "设备无法播放所选音轨。请检查音频输出设置，或选择其他音频格式的来源。"
+      },
       "corrupt": {
         "title": "源发送了损坏的数据",
         "text": "文件的一部分传输出错，Torsher 正在重新下载。请稍后重试或选择其他源。"
@@ -758,6 +770,9 @@
         "dimmed": "变暗"
       },
       "autoNext": "自动播放下一集",
+      "streamBuffer": "种子缓冲",
+      "bufferMinutes": "{minutes} 分钟",
+      "streamBufferHint": "设置提前加载的视频时长。下次播放种子时生效，可能占用更多缓存空间。",
       "on": "开",
       "off": "关",
       "link": "视频链接",
@@ -2599,6 +2614,7 @@
         "queued": "排队中",
         "downloading": "下载中",
         "stalled": "等待节点",
+        "trackerError": "Tracker 错误",
         "paused": "已暂停",
         "pausedStorage": "磁盘空间不足",
         "seeding": "做种中",
@@ -2615,6 +2631,7 @@
       "problems": {
         "pausedStorage": "可用空间低于保留值，且没有可释放的内容：缓存中的一切都在观看中或已保留。请删除不需要的内容，或在“存储”中调低保留值——下载会自动恢复。",
         "stalled": "当前没有人在做种此种子。Torsher 一旦找到节点就会继续。",
+        "trackerError": "Torsher 无法从 Tracker 获取节点列表，将自动重试。",
         "failed": "节点未发送文件列表。请检查磁力链接后重试，或添加 .torrent 文件。"
       },
       "zones": {
