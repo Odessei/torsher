@@ -16,7 +16,7 @@ packages:
 
 overrides:
   '@mapbox/node-pre-gyp>tar': 8.1.7
-  cross-spawn@>=7.0.0 <7.1.1: 7.1.1
+  cross-spawn@>=7.0.0 <7.1.1: 7.1.2
   dompurify@<3.5.0: 3.5.0
   esbuild@<0.25.0: 0.25.12
   fast-uri@<3.1.9: 3.1.9
