@@ -72,6 +72,7 @@ vi.mock('../api.ts', () => ({
       getTitleLibrary: async () => ({ files: [] }),
       getTitleProgress: mocks.progress,
       getTitleUpNext: mocks.upNext,
+      getTitleTorrents: async () => ({ items: [] }),
     },
     watchTogether: {
       postWatchTogetherCreate: mocks.createRoom,
@@ -1019,7 +1020,7 @@ it('returns a resolved source switch to the source overlay once', async () => {
   expect(mocks.replace).toHaveBeenCalledWith({
     path: '/play/current/0',
     query: { title: 'tmdb:tv:100', season: '1', episode: '2' },
-    state: { sourcePanelReturn: null },
+    state: { sourceReturn: null, sourcePanelReturn: null },
     force: true,
   })
 
@@ -2149,4 +2150,17 @@ it('does not attach a direct fallback in a webOS room', async () => {
     path: '/watch-together',
     state: { watchTogetherUnavailable: true },
   })
+})
+
+it('exits active fullscreen when leaving the player', async () => {
+  const exitFullscreen = vi.fn(async () => {})
+  Object.assign(document, {
+    fullscreenEnabled: true,
+    fullscreenElement: {} as Element,
+    exitFullscreen,
+  })
+  await mount()
+
+  controls.exit()
+  expect(exitFullscreen).toHaveBeenCalledTimes(1)
 })

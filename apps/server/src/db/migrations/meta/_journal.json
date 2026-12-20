@@ -498,6 +498,13 @@
       "when": 1796487873794,
       "tag": "0070_follow-anime-rejections",
       "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "6",
+      "when": 1797524439062,
+      "tag": "0071_torrent-updates",
+      "breakpoints": true
     }
   ]
 }

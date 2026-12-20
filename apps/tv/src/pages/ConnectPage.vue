@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { renderSVG } from 'uqr'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import ActionButton from '../components/ActionButton.vue'
@@ -8,9 +7,10 @@ import AppIcon from '../components/AppIcon.vue'
 import AppLoader from '../components/AppLoader.vue'
 import ButtonRow from '../components/ButtonRow.vue'
 import FocusSection from '../components/FocusSection.vue'
+import QrCode from '../components/QrCode.vue'
 import { useHeldLoading } from '../composables/useHeldLoading.ts'
 import { usePairing } from '../composables/usePairing.ts'
-import { formatCode, panelAddress } from '../lib/pairing.ts'
+import { formatCode, panelAddress, panelPairUrl } from '../lib/pairing.ts'
 import { safeNext } from '../lib/session.ts'
 import { platform } from '../platform/index.ts'
 import {
@@ -50,10 +50,12 @@ const { phase, code, retry, restart } = usePairing(async () => {
 }, shouldPair)
 
 const loading = useHeldLoading(() => phase.value === 'loading')
-const qr = computed(() => {
-  if (!guest.value || !isTv || !code.value)
-    return undefined
-  return `data:image/svg+xml,${encodeURIComponent(renderSVG(`torsher:tv:${code.value}`, { border: 4, ecc: 'M' }))}`
+const qrUrl = computed(() => {
+  if (!code.value)
+    return ''
+  if (guest.value)
+    return isTv ? `torsher:tv:${code.value}` : ''
+  return panelPairUrl(code.value, window.location)
 })
 </script>
 
@@ -146,11 +148,18 @@ const qr = computed(() => {
         </template>
         <AppLoader v-else-if="loading || !code" />
         <template v-else>
-          <img v-if="qr" :src="qr" class="connect__qr" alt="QR-код для подключения телевизора">
-          <p class="connect__code" :class="{ 'connect__code--compact': qr }">
+          <QrCode
+            :value="qrUrl"
+            :label="t('connect.qrAlt')"
+            class="connect__qr"
+          />
+          <p class="connect__code" :class="{ 'connect__code--compact': guest }">
             {{ formatCode(code) }}
           </p>
           <p class="connect__note">
+            {{ t("connect.scanQr") }}
+          </p>
+          <p class="connect__note connect__note--sub">
             {{ t("connect.refreshes") }}
           </p>
         </template>
@@ -250,7 +259,7 @@ const qr = computed(() => {
   align-items: center;
   justify-content: center;
   width: calc(var(--u) * 720);
-  height: calc(var(--u) * 420);
+  height: calc(var(--u) * 600);
   margin-right: calc(var(--u) * 72);
   padding: var(--space-5);
   border-radius: var(--radius-l);
@@ -258,21 +267,20 @@ const qr = computed(() => {
   text-align: center;
 }
 
+.connect__qr {
+  width: calc(var(--u) * 320);
+  height: calc(var(--u) * 320);
+  margin-bottom: var(--space-4);
+  border-radius: var(--radius-m);
+}
+
 .connect__code {
-  margin: 0 0 var(--space-3);
-  font-size: calc(var(--u) * 120);
+  margin: 0 0 var(--space-2);
+  font-size: calc(var(--u) * 84);
   font-weight: 700;
   line-height: 1;
   letter-spacing: 0.08em;
   white-space: nowrap;
-}
-
-.connect__qr {
-  display: block;
-  width: calc(var(--u) * 226);
-  height: auto;
-  margin-bottom: var(--space-4);
-  background: #fff;
 }
 
 .connect__code--compact {
@@ -283,6 +291,10 @@ const qr = computed(() => {
   margin: 0;
   color: var(--color-text-muted);
   font-size: var(--font-size-s);
+}
+
+.connect__note--sub {
+  margin-top: var(--space-1);
 }
 
 .connect__error {

@@ -239,6 +239,40 @@ describe('encodeFilterGraph', () => {
       ].join(';'),
     )
   })
+
+  it('timeline: метка первого кадра без split и fps с round=near', () => {
+    const linear = encodeFilterGraph(
+      plan(software, { ...xvid, frameRate: 24 }),
+      0,
+      {},
+    )
+    expect(linear).toBe(
+      '[0:0]settb=AVTB,metadata=add:key=torsher_first_video:value=1:enable=\'eq(n,0)\',metadata=print:key=torsher_first_video:file=\'pipe\\:1\':direct=1:enable=\'eq(n,0)\',fps=24:round=near,format=yuv420p[v]',
+    )
+    expect(linear).not.toContain('split')
+    expect(linear).not.toContain('select=')
+    expect(linear).not.toContain('round=up')
+
+    const trimmed = encodeFilterGraph(plan(vaapi, { ...uhd, hdr: false }), 0, {
+      trim: 48,
+    })
+    expect(trimmed).toBe(
+      '[0:0]settb=AVTB,metadata=add:key=torsher_first_video:value=1:enable=\'eq(n,0)\',metadata=print:key=torsher_first_video:file=\'pipe\\:1\':direct=1:enable=\'eq(n,0)\',fps=23.976:round=near,trim=start_pts=48,scale_vaapi=w=1920:h=1080:format=nv12[v]',
+    )
+
+    const burned = encodeFilterGraph(
+      plan(software, { ...xvid, frameRate: 24 }, 3),
+      0,
+      {},
+    )
+    expect(burned).toBe(
+      [
+        '[0:0]settb=AVTB,metadata=add:key=torsher_first_video:value=1:enable=\'eq(n,0)\',metadata=print:key=torsher_first_video:file=\'pipe\\:1\':direct=1:enable=\'eq(n,0)\',fps=24:round=near,format=yuv420p[base]',
+        '[0:3]scale=720:400[sub]',
+        '[base][sub]overlay=eof_action=pass:repeatlast=0,format=yuv420p[v]',
+      ].join(';'),
+    )
+  })
 })
 
 describe('encodeInputArgs', () => {

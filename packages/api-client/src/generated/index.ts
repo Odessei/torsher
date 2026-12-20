@@ -3384,6 +3384,7 @@ export interface TitleFileInput {
   size: number;
   season: number | null;
   episode: number | null;
+  episodeTo?: number | null;
   position: number;
   duration: number | null;
   watched: boolean;
@@ -3615,6 +3616,29 @@ export interface PlaybackTitleInput {
   episode?: number;
 }
 
+export interface TitleTorrentsInput {
+  items: {
+    torrentId: string;
+    name: string;
+    status: "ready" | "resolving";
+    retention: "cache" | "keep";
+    needsReload: boolean;
+    quality: string | null;
+    voice: VoiceRefInput | null;
+    size: number;
+    /**
+     * @min -9007199254740991
+     * @max 9007199254740991
+     */
+    fileCount: number;
+    seasons: number[];
+    downloading: boolean;
+    downloadProgress: number | null;
+    files: TitleFileInput[];
+    targetFileIndex: number | null;
+  }[];
+}
+
 export interface EpisodeCardInput {
   titleId: string;
   title: string;
@@ -3667,6 +3691,7 @@ export interface CatalogRowInput {
     | "libraryMovies"
     | "librarySeries"
     | "libraryUnmatched"
+    | "libraryDownloading"
     | "libraryHomeVideo"
     | "libraryUntitled";
   kind: "top10" | "posters" | "episodes";
@@ -4374,6 +4399,55 @@ export interface TorrentStatsInput {
     } | null;
   };
   badPieces: number;
+}
+
+export interface ConfirmTorrentUpdateInput {
+  /**
+   * @minLength 1
+   * @maxLength 100
+   */
+  snapshot: string;
+}
+
+export interface TorrentUpdateInput {
+  id: string;
+  oldTorrentId: string;
+  nextTorrentId: string | null;
+  status:
+    | "resolving"
+    | "ready"
+    | "unchanged"
+    | "blocked"
+    | "waiting"
+    | "preparing"
+    | "committing"
+    | "relinked"
+    | "activated"
+    | "done"
+    | "cancelled";
+  snapshot: string | null;
+  reason:
+    | "metadata_unavailable"
+    | "different_release"
+    | "existing_version_conflict"
+    | "unmapped_dependencies"
+    | "shared_paths"
+    | "snapshot_changed"
+    | "busy"
+    | "maintenance_held"
+    | "engine_unavailable"
+    | "no_space"
+    | "hardlinks_unavailable"
+    | "retry_required"
+    | null;
+  summary: {
+    added: string[];
+    removed: string[];
+    changed: string[];
+    carried: number;
+    downloadBytes: number;
+  } | null;
+  torrentId: string | null;
 }
 
 export interface MaintenanceRuleOptionsInput {
@@ -12202,6 +12276,10 @@ export interface WrongPasswordResponseInput {
   field: "currentPassword";
 }
 
+export interface TorrentUpdateListInput {
+  items: TorrentUpdateInput[];
+}
+
 export interface CandidateDiagnostics {
   /**
    * @min 0
@@ -15492,6 +15570,7 @@ export interface TitleFile {
   size: number;
   season: number | null;
   episode: number | null;
+  episodeTo?: number | null;
   position: number;
   duration: number | null;
   watched: boolean;
@@ -15723,6 +15802,29 @@ export interface PlaybackTitle {
   episode?: number;
 }
 
+export interface TitleTorrents {
+  items: {
+    torrentId: string;
+    name: string;
+    status: "ready" | "resolving";
+    retention: "cache" | "keep";
+    needsReload: boolean;
+    quality: string | null;
+    voice: VoiceRef | null;
+    size: number;
+    /**
+     * @min -9007199254740991
+     * @max 9007199254740991
+     */
+    fileCount: number;
+    seasons: number[];
+    downloading: boolean;
+    downloadProgress: number | null;
+    files: TitleFile[];
+    targetFileIndex: number | null;
+  }[];
+}
+
 export interface EpisodeCard {
   titleId: string;
   title: string;
@@ -15775,6 +15877,7 @@ export interface CatalogRow {
     | "libraryMovies"
     | "librarySeries"
     | "libraryUnmatched"
+    | "libraryDownloading"
     | "libraryHomeVideo"
     | "libraryUntitled";
   kind: "top10" | "posters" | "episodes";
@@ -16478,6 +16581,55 @@ export interface TorrentStats {
     } | null;
   };
   badPieces: number;
+}
+
+export interface ConfirmTorrentUpdate {
+  /**
+   * @minLength 1
+   * @maxLength 100
+   */
+  snapshot: string;
+}
+
+export interface TorrentUpdate {
+  id: string;
+  oldTorrentId: string;
+  nextTorrentId: string | null;
+  status:
+    | "resolving"
+    | "ready"
+    | "unchanged"
+    | "blocked"
+    | "waiting"
+    | "preparing"
+    | "committing"
+    | "relinked"
+    | "activated"
+    | "done"
+    | "cancelled";
+  snapshot: string | null;
+  reason:
+    | "metadata_unavailable"
+    | "different_release"
+    | "existing_version_conflict"
+    | "unmapped_dependencies"
+    | "shared_paths"
+    | "snapshot_changed"
+    | "busy"
+    | "maintenance_held"
+    | "engine_unavailable"
+    | "no_space"
+    | "hardlinks_unavailable"
+    | "retry_required"
+    | null;
+  summary: {
+    added: string[];
+    removed: string[];
+    changed: string[];
+    carried: number;
+    downloadBytes: number;
+  } | null;
+  torrentId: string | null;
 }
 
 export interface MaintenanceRuleOptions {
@@ -24306,6 +24458,10 @@ export interface WrongPasswordResponse {
   field: "currentPassword";
 }
 
+export interface TorrentUpdateList {
+  items: TorrentUpdate[];
+}
+
 export type PostWatchTogetherCreateError = MessageResponse;
 
 export type PostWatchTogetherJoinError = MessageResponse;
@@ -24453,6 +24609,9 @@ export type StartGuestPairingError = MessageResponse | TooManyAttemptsResponse;
 export type ConfirmGuestPairingError =
   | MessageResponse
   | TooManyAttemptsResponse;
+
+export type ConfirmGuestPairingByOwnerError =
+  MessageResponse | TooManyAttemptsResponse;
 
 export type ClaimGuestPairingError = MessageResponse | TooManyAttemptsResponse;
 
@@ -24677,6 +24836,8 @@ export type PostTitleOpenError =
   | WatchErrorResponse
   | EngineUnavailableResponse;
 
+export type GetTitleTorrentsError = MessageResponse;
+
 export type GetTitleFilesError = MessageResponse;
 
 export type GetTitleLibraryError = MessageResponse;
@@ -24850,6 +25011,17 @@ export type DeleteAdminCollectionTitleError = MessageResponse;
 export type GetTorrentsError = MessageResponse;
 
 export type PostTorrentError = MessageResponse | EngineUnavailableResponse;
+
+export type PostTorrentUpdateError =
+  MessageResponse | EngineUnavailableResponse;
+
+export type GetTorrentUpdatesError = MessageResponse;
+
+export type GetTorrentUpdateError = MessageResponse;
+
+export type DeleteTorrentUpdateError = MessageResponse;
+
+export type PostTorrentUpdateConfirmError = MessageResponse;
 
 export type GetTorrentError = MessageResponse;
 
@@ -26976,6 +27148,27 @@ export class Api<
      * No description
      *
      * @tags Guests
+     * @name ConfirmGuestPairingByOwner
+     * @request POST:/api/guests/{id}/pairing/confirm
+     */
+    confirmGuestPairingByOwner: (
+      id: string,
+      data: GuestPairingConfirmInput,
+      params: RequestParams = {},
+    ) =>
+      this.request<MessageResponse, ConfirmGuestPairingByOwnerError>({
+        path: `/api/guests/${id}/pairing/confirm`,
+        method: "POST",
+        body: data,
+        type: ContentType.Json,
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags Guests
      * @name ClaimGuestPairing
      * @request POST:/api/guests/pairing/claim
      */
@@ -27713,6 +27906,31 @@ export class Api<
         method: "POST",
         body: data,
         type: ContentType.Json,
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags Titles
+     * @name GetTitleTorrents
+     * @request GET:/api/titles/{id}/torrents
+     */
+    getTitleTorrents: (
+      id: string,
+      query?: {
+        /** @pattern ^\d{1,3}$ */
+        season?: string;
+        /** @pattern ^[1-9]\d{0,3}$ */
+        episode?: string;
+      },
+      params: RequestParams = {},
+    ) =>
+      this.request<TitleTorrents, GetTitleTorrentsError>({
+        path: `/api/titles/${id}/torrents`,
+        method: "GET",
+        query: query,
         format: "json",
         ...params,
       }),
@@ -29665,6 +29883,102 @@ export class Api<
     postTorrent: (data: CreateTorrentInput, params: RequestParams = {}) =>
       this.request<Torrent, PostTorrentError>({
         path: `/api/torrents`,
+        method: "POST",
+        body: data,
+        type: ContentType.Json,
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags Torrents
+     * @name PostTorrentUpdate
+     * @request POST:/api/torrents/{id}/updates
+     */
+    postTorrentUpdate: (
+      id: string,
+      data: CreateTorrentInput,
+      params: RequestParams = {},
+    ) =>
+      this.request<TorrentUpdate, PostTorrentUpdateError>({
+        path: `/api/torrents/${id}/updates`,
+        method: "POST",
+        body: data,
+        type: ContentType.Json,
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags Torrents
+     * @name GetTorrentUpdates
+     * @request GET:/api/torrents/{id}/updates
+     */
+    getTorrentUpdates: (id: string, params: RequestParams = {}) =>
+      this.request<TorrentUpdateList, GetTorrentUpdatesError>({
+        path: `/api/torrents/${id}/updates`,
+        method: "GET",
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags Torrents
+     * @name GetTorrentUpdate
+     * @request GET:/api/torrents/{id}/updates/{updateId}
+     */
+    getTorrentUpdate: (
+      id: string,
+      updateId: string,
+      params: RequestParams = {},
+    ) =>
+      this.request<TorrentUpdate, GetTorrentUpdateError>({
+        path: `/api/torrents/${id}/updates/${updateId}`,
+        method: "GET",
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags Torrents
+     * @name DeleteTorrentUpdate
+     * @request DELETE:/api/torrents/{id}/updates/{updateId}
+     */
+    deleteTorrentUpdate: (
+      id: string,
+      updateId: string,
+      params: RequestParams = {},
+    ) =>
+      this.request<TorrentUpdate, DeleteTorrentUpdateError>({
+        path: `/api/torrents/${id}/updates/${updateId}`,
+        method: "DELETE",
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags Torrents
+     * @name PostTorrentUpdateConfirm
+     * @request POST:/api/torrents/{id}/updates/{updateId}/confirm
+     */
+    postTorrentUpdateConfirm: (
+      id: string,
+      updateId: string,
+      data: ConfirmTorrentUpdateInput,
+      params: RequestParams = {},
+    ) =>
+      this.request<TorrentUpdate, PostTorrentUpdateConfirmError>({
+        path: `/api/torrents/${id}/updates/${updateId}/confirm`,
         method: "POST",
         body: data,
         type: ContentType.Json,
