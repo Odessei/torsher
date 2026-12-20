@@ -369,8 +369,13 @@ def application_probe(name, settings, sha):
 
 
 def edge_probe(settings):
+    tv_health = settings.get("tv_health") is True
     for key, path, status in (
-        ("owner", "/api/health", 403),
+        ("owner", "/api/health", 200 if tv_health else 403),
+        ("owner", "/panel/", 403),
+        ("owner", "/api/settings/torrent", 403),
+        ("owner", "/qui/", 403),
+        ("owner", "/torrent-ui/ratings", 403),
         ("guest", "/activate", 200),
         ("guest", "/api/profiles", 401),
         ("guest", "/guest-invites", 404),
@@ -382,6 +387,9 @@ def edge_probe(settings):
             with urllib.request.build_opener(NoRedirect()).open("https://" + host + path,
                                                               timeout=12) as response:
                 observed = response.status
+                if path == "/api/health" and tv_health and observed == 200:
+                    if json.loads(response.read(4097)) != {"status": "ok"}:
+                        raise RuntimeError("unexpected health response")
         except urllib.error.HTTPError as error:
             observed = error.code
         if observed != status:
@@ -426,7 +434,15 @@ def verify_active(expected, settings):
     if running["Image"] != expected["id"] or image_revision(running["Image"]) != expected["revision"]:
         raise RuntimeError("unexpected running image")
     application_probe(running["Name"].lstrip("/"), settings, expected["revision"])
-    edge_probe(settings)
+    # Docker can report healthy before the gateway has published its routes.
+    for attempt in range(4):
+        try:
+            edge_probe(settings)
+            break
+        except (RuntimeError, OSError, ValueError):
+            if attempt == 3:
+                raise
+            time.sleep(2)
 
 
 def complete_transaction(transaction, previous, record, rollback, marker, hold, settings, journal):
@@ -522,6 +538,7 @@ def deploy(github, settings, root, journal, mode, reviewed_database_transition=N
     record = load_package(github, artifact, sha, stage)
     base = compose_base(container)
     candidate = compose_candidate(base, container, sha, stage, root)
+    edge_probe(settings)
     preflight(container, record, stage, settings)
     journal.write("release_preflight_passed", revision=sha, pr=pr,
                   digest=record["manifestDigest"], image=record["id"])

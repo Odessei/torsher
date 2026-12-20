@@ -160,6 +160,40 @@ class SwitchTests(unittest.TestCase):
             self.assertEqual((live / "assets" / "torsher-guest-update.json").read_bytes(), b"apk manifest")
 
 
+class PerimeterTests(unittest.TestCase):
+    def test_health_exception_requires_private_routes_and_minimal_body(self):
+        from appbox_release import edge_probe
+        import urllib.error
+        settings = {"owner": "owner.example", "guest": "guest.example"}
+        statuses = {"/api/health": 200, "/activate": 200, "/api/profiles": 401, "/guest-invites": 404}
+        body = b'{"status":"ok"}'
+
+        def request(url, timeout):
+            status = statuses.get("/" + url.split("/", 3)[3], 403)
+            if status >= 400:
+                raise urllib.error.HTTPError(url, status, "", {}, None)
+            from unittest.mock import MagicMock
+            reply = MagicMock()
+            reply.__enter__.return_value.status = status
+            reply.__enter__.return_value.read.return_value = body
+            return reply
+
+        with patch("appbox_release.urllib.request.build_opener") as opener:
+            opener.return_value.open.side_effect = request
+            with self.assertRaises(RuntimeError):
+                edge_probe(settings)
+            settings["tv_health"] = True
+            edge_probe(settings)
+            for path in ("/panel/", "/api/settings/torrent", "/qui/", "/torrent-ui/ratings"):
+                statuses[path] = 200
+                with self.assertRaises(RuntimeError):
+                    edge_probe(settings)
+                del statuses[path]
+            body = b'{"status":"ok","extra":"unexpected"}'
+            with self.assertRaises(RuntimeError):
+                edge_probe(settings)
+
+
 class ScheduleTests(unittest.TestCase):
     def setUp(self):
         stack = ExitStack()
@@ -184,6 +218,7 @@ class ScheduleTests(unittest.TestCase):
             "verify_active": None,
         }.items():
             stack.enter_context(patch("appbox_release." + operation, return_value=response))
+        self.edge = stack.enter_context(patch("appbox_release.edge_probe"))
         self.preflight = stack.enter_context(patch("appbox_release.preflight"))
         self.activity = stack.enter_context(patch("appbox_release.activity"))
         self.now = stack.enter_context(patch("appbox_release.time.time", return_value=1000))
@@ -232,6 +267,13 @@ class ScheduleTests(unittest.TestCase):
             diff.return_value = {path}
             self.assertEqual(self.release("auto"), "applied")
             self.restart.assert_called_once()
+
+    def test_edge_mismatch_stops_before_switch(self):
+        self.activity.return_value = {"openStreams": 0}
+        self.edge.side_effect = RuntimeError("unexpected perimeter")
+        with self.assertRaises(RuntimeError):
+            self.release("auto")
+        self.restart.assert_not_called()
 
     def test_auto_releases_immediately_when_idle(self):
         self.activity.return_value = {"openStreams": 0}
