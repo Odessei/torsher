@@ -369,8 +369,13 @@ def application_probe(name, settings, sha):
 
 
 def edge_probe(settings):
+    tv_health = settings.get("tv_health") is True
     for key, path, status in (
-        ("owner", "/api/health", 403),
+        ("owner", "/api/health", 200 if tv_health else 403),
+        ("owner", "/panel/", 403),
+        ("owner", "/api/settings/torrent", 403),
+        ("owner", "/qui/", 403),
+        ("owner", "/torrent-ui/ratings", 403),
         ("guest", "/activate", 200),
         ("guest", "/api/profiles", 401),
         ("guest", "/guest-invites", 404),
@@ -382,6 +387,9 @@ def edge_probe(settings):
             with urllib.request.build_opener(NoRedirect()).open("https://" + host + path,
                                                               timeout=12) as response:
                 observed = response.status
+                if path == "/api/health" and tv_health and observed == 200:
+                    if json.loads(response.read(4097)) != {"status": "ok"}:
+                        raise RuntimeError("unexpected health response")
         except urllib.error.HTTPError as error:
             observed = error.code
         if observed != status:
@@ -426,7 +434,15 @@ def verify_active(expected, settings):
     if running["Image"] != expected["id"] or image_revision(running["Image"]) != expected["revision"]:
         raise RuntimeError("unexpected running image")
     application_probe(running["Name"].lstrip("/"), settings, expected["revision"])
-    edge_probe(settings)
+    # Docker can report healthy before the gateway has published its routes.
+    for attempt in range(4):
+        try:
+            edge_probe(settings)
+            break
+        except (RuntimeError, OSError, ValueError):
+            if attempt == 3:
+                raise
+            time.sleep(2)
 
 
 def complete_transaction(transaction, previous, record, rollback, marker, hold, settings, journal):
@@ -464,6 +480,23 @@ def playback_allows_release(name, mode, sha, retry, journal):
     return True
 
 
+def reviewed_pins(root, old, sha, changes, journal):
+    """Only an operator-owned receipt for this exact pair may clear pin-only holds."""
+    pins = {path for path in changes if path.startswith("ops/appbox/compose.")}
+    receipt = root / "reviewed-images.json"
+    allowed = {"ops/appbox/compose.images.json", "ops/appbox/compose.traefik-pilot.json"}
+    if not pins or not pins <= allowed or not receipt.is_file():
+        return changes
+    expected = {"previous": old, "revision": sha, "files": sorted(pins)}
+    try:
+        if not SHA.fullmatch(old) or not SHA.fullmatch(sha) or json.loads(read_cookie(receipt)) != expected:
+            return changes
+    except (ValueError, OSError):
+        return changes
+    journal.write("release_image_pins_reviewed", previousRevision=old, revision=sha, files=sorted(pins))
+    return changes - pins
+
+
 def deploy(github, settings, root, journal, mode, reviewed_database_transition=None):
     marker = root / "transaction.json"
     hold = root / "held.json"
@@ -496,7 +529,7 @@ def deploy(github, settings, root, journal, mode, reviewed_database_transition=N
         return "viewing_deferred"
     changes = git_changes(root, settings["repository"], old, sha)
     tv_changes = verified_tv_changes(root, settings["repository"], sha, container["Mounts"], changes)
-    runtime_guard(container["Mounts"], changes, tv_changes,
+    runtime_guard(container["Mounts"], reviewed_pins(root, old, sha, changes, journal), tv_changes,
                   database_reviewed=reviewed_database_transition is not None)
     if reviewed_database_transition is not None:
         journal.write("release_database_transition_reviewed", previousRevision=old, revision=sha)
@@ -505,6 +538,7 @@ def deploy(github, settings, root, journal, mode, reviewed_database_transition=N
     record = load_package(github, artifact, sha, stage)
     base = compose_base(container)
     candidate = compose_candidate(base, container, sha, stage, root)
+    edge_probe(settings)
     preflight(container, record, stage, settings)
     journal.write("release_preflight_passed", revision=sha, pr=pr,
                   digest=record["manifestDigest"], image=record["id"])

@@ -3,11 +3,6 @@ minimumReleaseAgeExclude:
   - '@antonreshetov/bumpy@0.6.0'
 
 trustPolicy: no-downgrade
-# semver 6.3.1 (последняя в ветке 6.x, её тянет @babel/core) вышла до появления
-# npm provenance, поэтому no-downgrade ложно считает её понижением доверия
-trustPolicyExclude:
-  - semver@6.3.1
-
 shellEmulator: true
 
 packages:
@@ -26,6 +21,7 @@ overrides:
   katex@>=0.11.0 <0.18.2: 0.18.2
   minimatch@>=7.0.0 <11.0.10: 11.0.10
   node-forge@<1.4.4: 1.4.4
+  semver@>=6.0.0 <6.3.2: 6.3.2
   serialize-javascript@<7.1.3: 7.1.3
   terser@>=5.0.0 <5.51.3: 5.51.3
   tinypool@<2.1.2: 2.1.2
