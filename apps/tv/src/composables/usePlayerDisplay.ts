@@ -18,7 +18,7 @@ export function usePlayerDisplay(web: boolean) {
 
   let detach: (() => void) | undefined
   onMounted(() => {
-    if (!web)
+    if (!web || typeof matchMedia !== 'function')
       return
 
     const portrait = matchMedia('(orientation: portrait)')

@@ -272,7 +272,7 @@ it('ignores orientation.lock rejection quietly on mobile', async () => {
     usePlayerFullscreen({ target, video, enabled: true }),
   )!
 
-  await expect(fs.toggle()).resolves.toBeUndefined()
+  await expect(fs.toggle()).resolves.toBe(true)
   expect(fs.active.value).toBe(true)
   expect(unlock).not.toHaveBeenCalled()
 })
