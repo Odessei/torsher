@@ -271,7 +271,7 @@ func (b *boundTransport) configure(cfg *torrent.ClientConfig) {
 func (b *boundTransport) attach(client *torrent.Client, dht bool, private *privateRegistry) error {
 	for _, socket := range b.listeners {
 		if dht {
-			if err := private.attachDHT(client, socket.udp); err != nil {
+			if err := private.attachDHT(client, socket.udp, b.ctx.Done()); err != nil {
 				return err
 			}
 		}

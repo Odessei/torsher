@@ -135,15 +135,43 @@ func (s privateDHTServer) Announce(hash [20]byte, port int, impliedPort bool) (t
 	return s.AnacrolixDhtServerWrapper.Announce(hash, port, impliedPort)
 }
 
-func (r *privateRegistry) attachDHT(client *torrent.Client, conn net.PacketConn) error {
-	server, err := client.NewAnacrolixDhtServer(conn)
+// The client and the optional bound transport can close the shared socket
+// before the DHT goroutine observes shutdown. The DHT library treats a read
+// error before Server.Close as fatal. Only order errors during shutdown.
+type dhtPacketConn struct {
+	net.PacketConn
+	clientDone, transportDone, serverDone <-chan struct{}
+}
+
+func (c dhtPacketConn) ReadFrom(p []byte) (int, net.Addr, error) {
+	n, addr, err := c.PacketConn.ReadFrom(p)
+	if err != nil {
+		select {
+		case <-c.clientDone:
+			<-c.serverDone
+		case <-c.transportDone:
+			<-c.serverDone
+		default:
+		}
+	}
+	return n, addr, err
+}
+
+func (r *privateRegistry) attachDHT(client *torrent.Client, conn net.PacketConn, transportDone <-chan struct{}) error {
+	done := make(chan struct{})
+	packet := dhtPacketConn{conn, client.Closed(), transportDone, done}
+	server, err := client.NewAnacrolixDhtServer(packet)
 	if err != nil {
 		return err
 	}
 	client.AddDhtServer(privateDHTServer{torrent.AnacrolixDhtServerWrapper{Server: server}, r})
 	go func() {
-		<-client.Closed()
+		select {
+		case <-packet.clientDone:
+		case <-packet.transportDone:
+		}
 		server.Close()
+		close(done)
 	}()
 	return nil
 }

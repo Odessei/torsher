@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/anacrolix/dht/v2"
@@ -34,7 +35,7 @@ func newPrivateWireClient(t *testing.T, registry *privateRegistry, configure fun
 	t.Cleanup(func() { client.Close() })
 	for _, listener := range client.Listeners() {
 		if packet, ok := listener.(net.PacketConn); ok {
-			if err := registry.attachDHT(client, packet); err != nil {
+			if err := registry.attachDHT(client, packet, nil); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -43,6 +44,36 @@ func newPrivateWireClient(t *testing.T, registry *privateRegistry, configure fun
 		t.Fatalf("expected one loopback DHT listener, got %d", len(client.DhtServers()))
 	}
 	return client
+}
+
+func TestDHTReadErrorDuringShutdown(t *testing.T) {
+	for _, stop := range []string{"client", "transport", "neither"} {
+		t.Run(stop, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				client, transport, server := make(chan struct{}), make(chan struct{}), make(chan struct{})
+				conn := dhtPacketConn{closedTrackerSocket{}, client, transport, server}
+				switch stop {
+				case "client":
+					close(client)
+				case "transport":
+					close(transport)
+				}
+				result := make(chan error, 1)
+				go func() {
+					_, _, err := conn.ReadFrom(nil)
+					result <- err
+				}()
+				synctest.Wait()
+				if (len(result) == 0) != (stop != "neither") {
+					t.Fatal("read errors must wait for DHT close only during shutdown")
+				}
+				close(server)
+				if err := <-result; !errors.Is(err, net.ErrClosed) {
+					t.Fatalf("unexpected read error: %v", err)
+				}
+			})
+		})
+	}
 }
 
 func TestPrivateWireDHTRejectsOnlyPrivateHash(t *testing.T) {

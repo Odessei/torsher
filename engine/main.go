@@ -295,7 +295,7 @@ func run(listen, downloads, dataDir string, opts engineOptions, logger *slog.Log
 	if opts.bindInterface == "" && opts.dht {
 		for _, listener := range client.Listeners() {
 			if packet, ok := listener.(net.PacketConn); ok {
-				if err := store.private.attachDHT(client, packet); err != nil {
+				if err := store.private.attachDHT(client, packet, nil); err != nil {
 					return err
 				}
 			}
