@@ -54,11 +54,11 @@ export type IconName
     | 'bell'
     | 'shuffle'
     | 'calendar'
-    | 'fullscreen'
-    | 'exitFullscreen'
     | 'rotate'
     | 'requests'
     | 'usenet'
+    | 'fullscreen'
+    | 'fullscreenExit'
 
 const props = defineProps<{ name: IconName }>()
 
@@ -77,8 +77,8 @@ const LUCIDE = {
   chevronRight: ChevronRight,
   chevronUp: ChevronUp,
   fullscreen: Maximize,
-  exitFullscreen: Minimize,
   rotate: RotateCw,
+  fullscreenExit: Minimize,
   requests: Inbox,
   shuffle: Shuffle,
   usenet: CloudDownload,

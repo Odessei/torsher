@@ -52,6 +52,7 @@ const mocks = vi.hoisted(() => ({
   freshStats: vi.fn(),
   snapshot: vi.fn(),
   readMedia: undefined as (() => MediaObservation | undefined) | undefined,
+  platform: 'tv',
   native: false,
   watchTogetherBridge: false,
   nativeSnapshot: vi.fn(),
@@ -72,6 +73,7 @@ vi.mock('../api.ts', () => ({
       getTitleLibrary: async () => ({ files: [] }),
       getTitleProgress: mocks.progress,
       getTitleUpNext: mocks.upNext,
+      getTitleTorrents: async () => ({ items: [] }),
     },
     watchTogether: {
       postWatchTogetherCreate: mocks.createRoom,
@@ -83,13 +85,16 @@ vi.mock('../api.ts', () => ({
     },
   },
 }))
-vi.mock('../platform/index.ts', () => ({ platform: 'web' }))
+vi.mock('../platform/index.ts', () => ({
+  get platform() {
+    return mocks.platform
+  },
+}))
 vi.mock('../session.ts', () => ({
   session: { profile: { id: 'viewer' } },
   updatePlayerSettings: vi.fn(),
 }))
 vi.mock('../serverSources.ts', () => ({ lacksSources: () => true }))
-vi.mock('../platform/index.ts', () => ({ platform: 'tv' }))
 vi.mock('../platform/android.ts', () => ({
   get hasNativePlayer() {
     return mocks.native
@@ -401,6 +406,7 @@ beforeEach(() => {
   }))
   mocks.progress.mockResolvedValue({ seasonReleases: [] })
   mocks.upNext.mockResolvedValue({ next: null })
+  mocks.platform = 'tv'
   mocks.native = false
   mocks.watchTogetherBridge = false
   mocks.nativeSnapshot.mockReturnValue(undefined)
@@ -1019,7 +1025,7 @@ it('returns a resolved source switch to the source overlay once', async () => {
   expect(mocks.replace).toHaveBeenCalledWith({
     path: '/play/current/0',
     query: { title: 'tmdb:tv:100', season: '1', episode: '2' },
-    state: { sourcePanelReturn: null },
+    state: { sourceReturn: null, sourcePanelReturn: null },
     force: true,
   })
 
@@ -2150,3 +2156,21 @@ it('does not attach a direct fallback in a webOS room', async () => {
     state: { watchTogetherUnavailable: true },
   })
 })
+
+it.each(['web', 'tv', 'native'])(
+  'only exits browser fullscreen when leaving the web player (%s)',
+  async (platform) => {
+    mocks.platform = platform === 'tv' ? 'tv' : 'web'
+    mocks.native = platform === 'native'
+    const exitFullscreen = vi.fn(async () => {})
+    Object.assign(document, {
+      fullscreenEnabled: true,
+      fullscreenElement: {} as Element,
+      exitFullscreen,
+    })
+    await mount()
+
+    controls.exit()
+    expect(exitFullscreen).toHaveBeenCalledTimes(platform === 'web' ? 1 : 0)
+  },
+)

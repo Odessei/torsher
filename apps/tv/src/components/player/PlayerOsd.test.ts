@@ -39,7 +39,6 @@ async function render(
         position: 100,
         duration: 1000,
         rotation: 0,
-        canFullscreen: false,
         fullscreen: false,
         speed: 1,
         bufferEnd: 124,
@@ -63,13 +62,6 @@ async function render(
   app.directive('focusable', { getSSRProps: () => ({}) })
   return renderToString(app)
 }
-
-it('shows the correct full-screen action only when the browser supports it', async () => {
-  expect(await render()).not.toContain('aria-label="Full screen"')
-  expect(await render({ canFullscreen: true })).toContain('aria-label="Full screen"')
-  expect(await render({ canFullscreen: true, fullscreen: true })).toContain('aria-label="Exit full screen"')
-  expect(await render({ canFullscreen: true, showSettings: false })).not.toContain('aria-label="Full screen"')
-})
 
 it('shows Mbps, buffer and the labeled count of connected peers', async () => {
   const html = await render()
@@ -504,3 +496,35 @@ it.each(['en_US', 'ru_RU'])(
     expect(scrub).toContain('−7:30')
   },
 )
+
+it('hides fullscreen button when fullscreenAvailable is false or omitted', async () => {
+  for (const changes of [{}, { fullscreenAvailable: false }]) {
+    const html = await render(changes)
+    expect(html).not.toContain('Fullscreen')
+    expect(html).not.toContain('Exit fullscreen')
+  }
+})
+
+it('shows fullscreen button with enter/exit labels and keeps it visible in Watch Together', async () => {
+  const enterEn = await render({
+    fullscreenAvailable: true,
+    fullscreen: false,
+  })
+  expect(enterEn.match(/aria-label="Fullscreen"/g)).toHaveLength(1)
+
+  const exitEn = await render({ fullscreenAvailable: true, fullscreen: true })
+  expect(exitEn).toContain('aria-label="Exit fullscreen"')
+
+  const enterRu = await render(
+    { fullscreenAvailable: true, fullscreen: false, showSettings: false },
+    'ru_RU',
+  )
+  expect(enterRu).toContain('aria-label="На весь экран"')
+  expect(enterRu).not.toContain('aria-label="Настройки"')
+
+  const exitRu = await render(
+    { fullscreenAvailable: true, fullscreen: true, showSettings: false },
+    'ru_RU',
+  )
+  expect(exitRu).toContain('aria-label="Выйти из полного экрана"')
+})

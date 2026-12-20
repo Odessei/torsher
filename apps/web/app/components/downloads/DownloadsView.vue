@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { isSingleVideo, videoIndexes } from '~/lib/torrents'
+import { addedTorrentAction } from '~/lib/torrents'
 import type { Torrent } from '@torsher/api-client'
 import {
   CircleAlertIcon,
@@ -42,13 +42,18 @@ const selectedId = ref<string | null>(null)
 const preselectId = ref<string | null>(null)
 
 // Фильм качается сразу; сериал и magnet без списка файлов — карточка с выбором
-function onAdded(torrent: Torrent, existed: boolean) {
-  if (!existed && isSingleVideo(torrent)) {
-    void actions.download(torrent, videoIndexes(torrent))
+function onAdded(
+  torrent: Torrent,
+  existed: boolean,
+  mode: 'download' | 'watch',
+) {
+  const action = addedTorrentAction(torrent, existed, mode)
+  if (action.kind === 'download') {
+    void actions.download(torrent, action.files)
     return
   }
 
-  preselectId.value = existed ? null : torrent.id
+  preselectId.value = action.preselect ? torrent.id : null
   selectedId.value = torrent.id
 }
 
@@ -81,7 +86,7 @@ onBeforeUnmount(stopPolling)
       <Button
         variant="outline"
         size="sm"
-        class="hidden md:inline-flex"
+        class="hidden lg:inline-flex short-landscape:inline-flex"
         as-child
       >
         <NuxtLink to="/downloads/cleanup">
@@ -100,7 +105,7 @@ onBeforeUnmount(stopPolling)
         @click="isRestartOpen = true"
       >
         <RotateCwIcon aria-hidden="true" />
-        <span class="hidden md:inline">{{
+        <span class="hidden lg:inline short-landscape:inline">{{
           t("panel.torrents.restartEngine")
         }}</span>
       </Button>
@@ -115,7 +120,7 @@ onBeforeUnmount(stopPolling)
     </template>
   </PageBar>
 
-  <div class="shrink-0 border-b px-3 py-2 md:hidden">
+  <div class="shrink-0 border-b px-3 py-2 lg:hidden short-landscape:hidden">
     <Button variant="outline" size="sm" as-child>
       <NuxtLink to="/downloads/cleanup">
         <HardDriveIcon aria-hidden="true" />

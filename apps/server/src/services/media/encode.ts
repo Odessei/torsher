@@ -248,8 +248,9 @@ export function encodeFilterGraph(
       'metadata=add:key=torsher_first_video:value=1:enable=\'eq(n,0)\'',
       'metadata=print:key=torsher_first_video:file=\'pipe\\:1\':direct=1:enable=\'eq(n,0)\'',
     )
-    // Round source timestamps up so a held frame is never replaced early.
-    chain.push(`fps=${plan.frameRate}:round=up`)
+    // Round source timestamps to nearest frame (AV_ROUND_NEAR_INF) so millisecond-quantized
+    // containers like MKV do not drop or duplicate frames; colliding frames still keep the latest.
+    chain.push(`fps=${plan.frameRate}:round=near`)
     if (timeline.trim !== undefined)
       chain.push(`trim=start_pts=${timeline.trim}`)
   }
