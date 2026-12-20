@@ -209,6 +209,30 @@ class ScheduleTests(unittest.TestCase):
             self.journal.write.assert_any_call("release_database_transition_reviewed",
                                                previousRevision=OLD, revision=SHA)
 
+    def test_pin_receipt_is_scoped_and_keeps_other_guards(self):
+        self.activity.return_value = {"openStreams": 0}
+        path = "ops/appbox/compose.images.json"
+        receipt = self.root / "reviewed-images.json"
+        expected = {"previous": OLD, "revision": SHA, "files": [path]}
+        receipt.touch()
+        with patch("appbox_release.read_cookie") as reader, patch("appbox_release.git_changes") as diff:
+            diff.return_value = {path}
+            for wrong in ({"revision": OLD}, {"previous": SHA}, {"files": []}):
+                reader.return_value = json.dumps({**expected, **wrong})
+                with self.assertRaisesRegex(Hold, "dependency_group_requires_review"):
+                    self.release("auto")
+            reader.return_value = json.dumps(expected)
+            diff.return_value = {path, "ops/appbox/compose.extra.json"}
+            with self.assertRaisesRegex(Hold, "dependency_group_requires_review"):
+                self.release("auto")
+            diff.return_value = {path, "apps/server/src/db/schema.ts"}
+            with self.assertRaisesRegex(Hold, "database_change_requires_review"):
+                self.release("auto")
+            self.restart.assert_not_called()
+            diff.return_value = {path}
+            self.assertEqual(self.release("auto"), "applied")
+            self.restart.assert_called_once()
+
     def test_auto_releases_immediately_when_idle(self):
         self.activity.return_value = {"openStreams": 0}
         self.assertEqual(self.release("auto"), "applied")

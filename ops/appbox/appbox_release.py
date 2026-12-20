@@ -464,6 +464,23 @@ def playback_allows_release(name, mode, sha, retry, journal):
     return True
 
 
+def reviewed_pins(root, old, sha, changes, journal):
+    """Only an operator-owned receipt for this exact pair may clear pin-only holds."""
+    pins = {path for path in changes if path.startswith("ops/appbox/compose.")}
+    receipt = root / "reviewed-images.json"
+    allowed = {"ops/appbox/compose.images.json", "ops/appbox/compose.traefik-pilot.json"}
+    if not pins or not pins <= allowed or not receipt.is_file():
+        return changes
+    expected = {"previous": old, "revision": sha, "files": sorted(pins)}
+    try:
+        if not SHA.fullmatch(old) or not SHA.fullmatch(sha) or json.loads(read_cookie(receipt)) != expected:
+            return changes
+    except (ValueError, OSError):
+        return changes
+    journal.write("release_image_pins_reviewed", previousRevision=old, revision=sha, files=sorted(pins))
+    return changes - pins
+
+
 def deploy(github, settings, root, journal, mode, reviewed_database_transition=None):
     marker = root / "transaction.json"
     hold = root / "held.json"
@@ -496,7 +513,7 @@ def deploy(github, settings, root, journal, mode, reviewed_database_transition=N
         return "viewing_deferred"
     changes = git_changes(root, settings["repository"], old, sha)
     tv_changes = verified_tv_changes(root, settings["repository"], sha, container["Mounts"], changes)
-    runtime_guard(container["Mounts"], changes, tv_changes,
+    runtime_guard(container["Mounts"], reviewed_pins(root, old, sha, changes, journal), tv_changes,
                   database_reviewed=reviewed_database_transition is not None)
     if reviewed_database_transition is not None:
         journal.write("release_database_transition_reviewed", previousRevision=old, revision=sha)
