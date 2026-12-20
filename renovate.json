@@ -39,6 +39,16 @@
         "appbox",
         "security-review"
       ]
+    },
+    {
+      "matchManagers": [
+        "npm"
+      ],
+      "matchFileNames": [
+        "**/package.json",
+        "package.json"
+      ],
+      "rangeStrategy": "bump"
     }
   ]
 }

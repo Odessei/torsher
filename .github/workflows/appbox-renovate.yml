@@ -22,6 +22,9 @@ jobs:
         with:
           node-version: 24.22.3
 
+      - name: Install the workspace package manager
+        run: npm install --global --ignore-scripts pnpm@12.14.0
+
       - name: Propose dependency updates
         env:
           RENOVATE_TOKEN: ${{ github.token }}
@@ -30,4 +33,24 @@ jobs:
           RENOVATE_REQUIRE_CONFIG: required
           RENOVATE_DEPENDENCY_DASHBOARD: 'false'
           LOG_LEVEL: warn
-        run: npx --yes renovate@45.3.2 "$GITHUB_REPOSITORY"
+          RENOVATE_BINARY_SOURCE: global
+          RENOVATE_OSV_VULNERABILITY_ALERTS: 'true'
+        run: |
+          set -euo pipefail
+          # The default Actions token normally lacks Dependabot alert access.
+          # Appbox collects those separately with read-only credentials.
+          status=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 \
+            -H "Authorization: Bearer $RENOVATE_TOKEN" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/dependabot/alerts?per_page=1")
+          case "$status" in
+            200) ;;
+            403) echo '::notice::Using OSV and the dedicated Dependabot collector'
+                 export RENOVATE_CONFIG='{"vulnerabilityAlerts":{"enabled":false}}' ;;
+            *) echo "::error::Dependabot API returned $status"; exit 1 ;;
+          esac
+          log="$RUNNER_TEMP/renovate.log"
+          npx --yes renovate@45.3.2 "$GITHUB_REPOSITORY" 2>&1 | tee "$log"
+          if grep -Fq 'Branch not created because artifact update failed' "$log"; then
+            echo '::error::Dependency lockfile generation failed'
+            exit 1
+          fi
