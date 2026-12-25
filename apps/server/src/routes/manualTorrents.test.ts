@@ -43,18 +43,18 @@ vi.mock('../services/engine/index.ts', async original => ({
   ),
 }))
 
-const mockLiveTorrents = vi.hoisted(() =>
+const mockViewerTorrents = vi.hoisted(() =>
   vi.fn<() => Promise<Map<string, any>>>(),
 )
 
 vi.mock('../services/torrents/index.ts', async (original) => {
   const actual
     = await original<typeof import('../services/torrents/index.ts')>()
-  mockLiveTorrents.mockImplementation(actual.liveTorrents)
+  mockViewerTorrents.mockImplementation(actual.viewerTorrents)
   return {
     ...actual,
     prepareStream: vi.fn(async torrent => torrent),
-    liveTorrents: mockLiveTorrents,
+    viewerTorrents: mockViewerTorrents,
   }
 })
 
@@ -416,8 +416,8 @@ describe('known title torrents viewer API', () => {
     })
 
     // Guest cannot see libraryDownloading row; paused torrents are excluded from active downloading
-    const prevLive = mockLiveTorrents.getMockImplementation()
-    mockLiveTorrents.mockResolvedValue(live)
+    const prevLive = mockViewerTorrents.getMockImplementation()
+    mockViewerTorrents.mockResolvedValue(live)
     try {
       expect(
         await downloadingHomeRow('library', 'ru-RU', profileId, false),
@@ -441,7 +441,7 @@ describe('known title torrents viewer API', () => {
         downloading: false,
         downloadProgress: null,
       })
-      mockLiveTorrents.mockResolvedValue(pausedLive)
+      mockViewerTorrents.mockResolvedValue(pausedLive)
       expect(await downloadingHomeRow('all', 'ru-RU', profileId, true)).toEqual(
         [],
       )
@@ -458,14 +458,14 @@ describe('known title torrents viewer API', () => {
           },
         ],
       ])
-      mockLiveTorrents.mockResolvedValue(placingLive)
+      mockViewerTorrents.mockResolvedValue(placingLive)
       expect(
         await downloadingHomeRow('all', 'ru-RU', profileId, true),
       ).toMatchObject([{ id: 'libraryDownloading', items: [{ id: movieId }] }])
     }
     finally {
       if (prevLive)
-        mockLiveTorrents.mockImplementation(prevLive)
+        mockViewerTorrents.mockImplementation(prevLive)
       db.delete(torrents).where(eq(torrents.id, active.id)).run()
     }
   })
