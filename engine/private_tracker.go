@@ -22,16 +22,17 @@ const (
 )
 
 type privateTrackerManager struct {
-	ctx      context.Context
-	cancel   context.CancelFunc
-	dial     func(context.Context, string, string) (net.Conn, error)
-	port     uint16
-	key      int32
-	mu       sync.Mutex
-	active   map[*torrent.Torrent]*privateAnnounceState
-	acks     map[*torrent.Torrent]<-chan struct{}
-	stopping map[metainfo.Hash]struct{}
-	workers  sync.WaitGroup
+	ctx       context.Context
+	cancel    context.CancelFunc
+	dial      func(context.Context, string, string) (net.Conn, error)
+	port      uint16
+	key       int32
+	mu        sync.Mutex
+	published sync.Map // *torrent.Torrent -> privateStatus
+	active    map[*torrent.Torrent]*privateAnnounceState
+	acks      map[*torrent.Torrent]<-chan struct{}
+	stopping  map[metainfo.Hash]struct{}
+	workers   sync.WaitGroup
 }
 
 type privateAnnounceState struct {
@@ -70,19 +71,32 @@ func newPrivateTrackerManager(ctx context.Context, dial func(context.Context, st
 	}
 }
 
-func (m *privateTrackerManager) status(t *torrent.Torrent, seconds int64) (int64, trackerErrorCode, bool) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	ack := m.acks[t]
-	accepted := ack != nil && !flagClosed(ack)
+// Publish only committed observations under mu. A status read must not
+// queue behind an unrelated tracker's durable session update.
+type privateStatus struct {
+	seconds int64
+	code    trackerErrorCode
+	ack     <-chan struct{}
+}
+
+func (m *privateTrackerManager) publish(t *torrent.Torrent) {
+	view := privateStatus{ack: m.acks[t]}
 	if state := m.active[t]; state != nil {
-		code := state.code
-		if code == trackerHTTPDenied {
-			code = trackerHTTPStatus
-		}
-		return max(seconds, state.seconds), code, accepted
+		view.seconds, view.code = state.seconds, state.code
+	} else if view.ack == nil {
+		m.published.Delete(t)
+		return
 	}
-	return seconds, "", accepted
+	if view.code == trackerHTTPDenied {
+		view.code = trackerHTTPStatus
+	}
+	m.published.Store(t, view)
+}
+
+func (m *privateTrackerManager) status(t *torrent.Torrent, seconds int64) (int64, trackerErrorCode, bool) {
+	raw, _ := m.published.Load(t)
+	view, _ := raw.(privateStatus)
+	return max(seconds, view.seconds), view.code, view.ack != nil && !flagClosed(view.ack)
 }
 
 // Called while holding the hash operation. Require a completed error response
@@ -145,8 +159,16 @@ func (a *api) tickPrivateTrackers() {
 // Caller owns the hash operation. A network worker only returns a result.
 // Changes to a session and imported peers are applied by this method.
 func (m *privateTrackerManager) advance(a *api, t *torrent.Torrent, endpoint string, saved savedTorrent, now time.Time) {
+	var persist int64
+	defer func() {
+		// The caller still owns this hash. Never wait for disk under m.mu.
+		if persist > 0 {
+			m.flushSeconds(a, t, &privateAnnounceState{seconds: persist})
+		}
+	}()
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	defer m.publish(t)
 	if m.ctx.Err() != nil {
 		return
 	}
@@ -227,7 +249,7 @@ func (m *privateTrackerManager) advance(a *api, t *torrent.Torrent, endpoint str
 	}
 	if state.seconds > saved.SeededSeconds && now.Sub(state.flushed) >= privateSeedFlush {
 		state.flushed = now
-		m.flushSeconds(a, t, state)
+		persist = state.seconds
 	}
 	if state.pending != nil {
 		return
@@ -351,6 +373,7 @@ func (a *api) dropPrivateTracker(t *torrent.Torrent) {
 	if a.trackers != nil {
 		a.trackers.mu.Lock()
 		delete(a.trackers.acks, t)
+		a.trackers.published.Delete(t)
 		a.trackers.mu.Unlock()
 	}
 	a.privateEndpoints.Delete(t)
@@ -366,6 +389,7 @@ func (m *privateTrackerManager) stop(a *api, t *torrent.Torrent) {
 		return
 	}
 	delete(m.active, t)
+	m.publish(t)
 	m.flushSeconds(a, t, state)
 	if state.cancel != nil {
 		state.cancel()
@@ -402,6 +426,7 @@ func (m *privateTrackerManager) close(a *api, graceful ...bool) {
 	active := m.active
 	m.active = nil
 	clear(m.acks)
+	m.published.Clear()
 	m.mu.Unlock()
 	m.workers.Wait()
 

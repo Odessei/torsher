@@ -18,7 +18,7 @@ type session struct {
 	dir string
 	// Запись идёт из обработчиков и из фона (отданное за всё время): чтение
 	// и запись одной раздачи не должны перемежаться
-	mu sync.Mutex
+	mu [256]sync.Mutex
 }
 
 type savedTorrent struct {
@@ -100,8 +100,9 @@ func (s *session) save(meta *metainfo.MetaInfo, change func(*savedTorrent)) erro
 	}
 
 	hash := meta.HashInfoBytes()
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	lock := &s.mu[hash[0]]
+	lock.Lock()
+	defer lock.Unlock()
 
 	current, err := s.forMutation(hash)
 	if err != nil {
@@ -125,8 +126,9 @@ func (s *session) save(meta *metainfo.MetaInfo, change func(*savedTorrent)) erro
 }
 
 func (s *session) saveSelection(hash metainfo.Hash, saved savedTorrent) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	lock := &s.mu[hash[0]]
+	lock.Lock()
+	defer lock.Unlock()
 
 	current, err := s.forMutation(hash)
 	if err != nil {
@@ -180,7 +182,7 @@ func (s *session) lookup(hash metainfo.Hash) (savedTorrent, bool) {
 
 var errTorrentSessionUnavailable = errors.New("missing or invalid torrent session")
 
-// Вызывается под session.mu. Отсутствие .torrent допускает создание сессии.
+// Вызывается под блокировкой соответствующей раздачи. Отсутствие .torrent допускает создание сессии.
 // У существующей раздачи пустой снимок мог бы снять признак приватности.
 func (s *session) forMutation(hash metainfo.Hash) (savedTorrent, error) {
 	saved, valid := s.lookup(hash)
@@ -195,8 +197,9 @@ func (s *session) forMutation(hash metainfo.Hash) (savedTorrent, error) {
 
 // Меняет одно поле состояния, не затирая остальные
 func (s *session) update(hash metainfo.Hash, change func(*savedTorrent)) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	lock := &s.mu[hash[0]]
+	lock.Lock()
+	defer lock.Unlock()
 
 	current, err := s.forMutation(hash)
 	if err != nil {
@@ -209,8 +212,9 @@ func (s *session) update(hash metainfo.Hash, change func(*savedTorrent)) error {
 
 // Before network I/O the private session and its attempted marker must exist.
 func (s *session) updateAnnouncement(hash metainfo.Hash, change func(*savedTorrent)) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	lock := &s.mu[hash[0]]
+	lock.Lock()
+	defer lock.Unlock()
 
 	current, ok := s.lookup(hash)
 	if !ok || !current.Private || !s.has(hash) {
@@ -229,8 +233,9 @@ func (s *session) has(hash metainfo.Hash) bool {
 }
 
 func (s *session) remove(hash metainfo.Hash) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	lock := &s.mu[hash[0]]
+	lock.Lock()
+	defer lock.Unlock()
 	return errors.Join(
 		removeIfExists(s.path(hash, ".torrent")),
 		removeIfExists(s.path(hash, ".json")),
