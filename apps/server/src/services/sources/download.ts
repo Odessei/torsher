@@ -26,6 +26,7 @@ import {
   liveTorrents,
   setRetention,
   TorrentSessionConflictError,
+  viewerTorrents,
 } from '../torrents/index.ts'
 import { getTitleSources, sourceAllowed } from './index.ts'
 import {
@@ -97,7 +98,7 @@ export async function downloadedEpisode(
   if (!rows.length)
     return undefined
 
-  const live = await liveTorrents()
+  const live = await viewerTorrents()
   for (const row of rows) {
     const state = live.get(row.infoHash)
     if (!state)

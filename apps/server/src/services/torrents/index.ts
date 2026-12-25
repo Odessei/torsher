@@ -1,3 +1,4 @@
+import { createViewerSnapshot } from './viewerSnapshot.ts'
 import type { DiagnosticContext } from '../diagnostics/index.ts'
 import type { SQLiteUpdateSetSource } from 'drizzle-orm/sqlite-core'
 import { recordCheckpoint } from '../diagnostics/index.ts'
@@ -452,7 +453,8 @@ export async function addTorrentFile(
       catch (err) {
         if (
           err instanceof EngineError
-          && (err.kind === 'not_found' || err.engineCode === 'torrent_obligation_unmet')
+          && (err.kind === 'not_found'
+            || err.engineCode === 'torrent_obligation_unmet')
         ) {
           throw new TorrentSessionConflictError()
         }
@@ -654,6 +656,10 @@ export async function liveTorrents() {
     throw err
   }
 }
+
+// Только для витрины. Управление раздачами, очистка и учёт места
+// по-прежнему ждут актуальный ответ движка.
+export const viewerTorrents = createViewerSnapshot(liveTorrents)
 
 function withFiles(selected: number[] | null, added: number[]) {
   const files = selected ?? []

@@ -34,6 +34,7 @@ type applied struct {
 type uploadMark struct {
 	t       *torrent.Torrent
 	counter int64
+	base    int64 // persisted bytes before this handle first flushed
 }
 
 type scheduler struct {
@@ -41,6 +42,7 @@ type scheduler struct {
 	mu      sync.Mutex
 	applied map[*torrent.Torrent]applied
 
+	flushMu [256]sync.Mutex
 	stateMu sync.Mutex
 	queued  map[metainfo.Hash]bool
 	high    map[metainfo.Hash][]int
@@ -365,7 +367,7 @@ func (a *api) uploadedOf(t *torrent.Torrent, saved savedTorrent) int64 {
 	a.sched.stateMu.Unlock()
 
 	if ok && mark.t == t {
-		counter -= mark.counter
+		return mark.base + counter
 	}
 
 	return saved.Uploaded + counter
@@ -375,13 +377,15 @@ func (a *api) uploadedOf(t *torrent.Torrent, saved savedTorrent) int64 {
 // остановке: счётчик раздачи живёт, пока она в клиенте
 func (a *api) flushUploaded(t *torrent.Torrent) {
 	hash := t.InfoHash()
+	lock := &a.sched.flushMu[hash[0]]
+	lock.Lock()
+	defer lock.Unlock()
 	stats := t.Stats()
 	counter := stats.BytesWrittenData.Int64()
 
 	a.sched.stateMu.Lock()
-	defer a.sched.stateMu.Unlock()
-
 	mark, ok := a.sched.marks[hash]
+	a.sched.stateMu.Unlock()
 	delta := counter
 	if ok && mark.t == t {
 		delta -= mark.counter
@@ -391,17 +395,28 @@ func (a *api) flushUploaded(t *torrent.Torrent) {
 		return
 	}
 
-	if _, known := a.session.lookup(hash); !known {
+	saved, known := a.session.lookup(hash)
+	if !known {
 		return
 	}
-
+	// Readers may observe the rename before the directory sync returns.
+	// Publish the baseline first, but advance the write mark only on success.
+	if !ok || mark.t != t {
+		mark = uploadMark{t: t, base: saved.Uploaded}
+		a.sched.stateMu.Lock()
+		a.sched.marks[hash] = mark
+		a.sched.stateMu.Unlock()
+	}
 	err := a.session.update(hash, func(saved *savedTorrent) { saved.Uploaded += delta })
 	if err != nil {
 		a.logger.Warn("save uploaded", "infoHash", hash.HexString(), "err", err)
 		return
 	}
 
-	a.sched.marks[hash] = uploadMark{t: t, counter: counter}
+	mark.counter = counter
+	a.sched.stateMu.Lock()
+	a.sched.marks[hash] = mark
+	a.sched.stateMu.Unlock()
 }
 
 func (a *api) flushAllUploaded() {

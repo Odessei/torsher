@@ -104,6 +104,7 @@ import {
   liveTorrents,
   torrentsByInfoHash,
   TorrentSessionConflictError,
+  viewerTorrents,
 } from '../services/torrents/index.ts'
 import { getSeason, getTitle, TmdbError } from '../services/tmdb/index.ts'
 import { parseCatalogId } from '../services/tmdb/mappers.ts'
@@ -759,7 +760,7 @@ export const titleRoutes: FastifyPluginAsyncZod = async (app) => {
       if (!parseCatalogId(request.params.id))
         return reply.code(404).send({ message: 'Title not found' })
       const { season, episode } = request.query
-      const live = await liveTorrents()
+      const live = await viewerTorrents()
       return listKnownTitleTorrents(
         request.profileId,
         request.params.id,
@@ -796,7 +797,7 @@ export const titleRoutes: FastifyPluginAsyncZod = async (app) => {
       if (torrent.status !== 'ready')
         return { status: 'resolving' as const, name: torrent.name, files: [] }
 
-      const live = (await liveTorrents()).get(torrent.infoHash)
+      const live = (await viewerTorrents()).get(torrent.infoHash)
       const placed = placedFilesByTorrent([torrent.id]).get(torrent.id)
 
       return {
@@ -888,7 +889,7 @@ export const titleRoutes: FastifyPluginAsyncZod = async (app) => {
       if (!parseCatalogId(request.params.id))
         return reply.code(404).send({ message: 'Title not found' })
 
-      return titleDownloadOf(request.params.id, await liveTorrents())
+      return titleDownloadOf(request.params.id, await viewerTorrents())
     },
   )
 
