@@ -23,7 +23,7 @@ import {
 } from 'drizzle-orm'
 import { getDb } from '../../db/index.ts'
 import { mediaFiles, titleProgress, torrents } from '../../db/schema.ts'
-import { liveTorrents } from '../torrents/index.ts'
+import { viewerTorrents } from '../torrents/index.ts'
 import { logFor } from '../logs/index.ts'
 import { cardsOf } from '../mine/cards.ts'
 import { fileProgressId } from './files.ts'
@@ -366,7 +366,7 @@ export async function downloadingHomeRow(
       .map(file => `${file.torrentId}:${file.fileIndex}`),
   )
 
-  const live = await liveTorrents()
+  const live = await viewerTorrents()
   const activeIds: string[] = []
   const seen = new Set<string>()
 
