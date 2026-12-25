@@ -3,14 +3,14 @@ import { useI18n } from 'vue-i18n'
 import AppIcon from './AppIcon.vue'
 
 /**
- * Последняя плитка ряда главной, за которым осталось больше: открывает весь
- * список в «Моё». Размер — как у карточек ряда, чтобы ряд не менял шаг:
+ * Последняя плитка ряда открывает весь список или каталог жанра.
+ * Размер — как у карточек ряда, чтобы ряд не менял шаг:
  * `poster` — постер без подписи (текст внутри), `wide` — 16:9 «Продолжить»
  * с подписью под кадром.
  */
 defineProps<{
   variant: 'poster' | 'wide'
-  total: number
+  total?: number
 }>()
 
 defineEmits<{ select: [] }>()
@@ -31,14 +31,14 @@ const { t } = useI18n()
         <AppIcon name="list" class="all-card__icon" />
         <template v-if="variant === 'poster'">
           <span class="all-card__title">{{ t("home.all") }}</span>
-          <span class="all-card__meta">{{ t("home.allCount", total) }}</span>
+          <span v-if="total !== undefined" class="all-card__meta">{{ t("home.allCount", total) }}</span>
         </template>
       </span>
       <span class="card__ring" />
     </span>
     <template v-if="variant === 'wide'">
       <span class="all-card__title">{{ t("home.all") }}</span>
-      <span class="all-card__meta">{{ t("home.allCount", total) }}</span>
+      <span v-if="total !== undefined" class="all-card__meta">{{ t("home.allCount", total) }}</span>
     </template>
   </button>
 </template>

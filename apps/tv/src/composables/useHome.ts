@@ -6,6 +6,7 @@ import {
 import { noteContinueReceived } from '../diagnostics/continue.ts'
 import type {
   AddonCatalogRow,
+  GenreRow,
   HomeResponse,
   HomeRow,
   MineRecommendations,
@@ -55,11 +56,28 @@ export function withForYouRow(
   ]
 }
 
+export function withGenreRows(
+  rows: HomeRow[],
+  genres: GenreRow[],
+  mode: HomeMode,
+): HomeRow[] {
+  if (!genres.length || (mode !== 'movies' && mode !== 'series'))
+    return rows
+
+  const popular = mode === 'movies' ? 'popularMovies' : 'popularSeries'
+  const index = rows.findIndex(row => row.id === popular)
+  if (index < 0)
+    return [...rows, ...genres]
+
+  return [...rows.slice(0, index + 1), ...genres, ...rows.slice(index + 1)]
+}
+
 /** Ряды главной от сервера; «Фильмы» и «Сериалы» — тот же экран с другим `mode`. */
 export function useHome(mode: Ref<HomeMode>) {
   const language = useCatalogLanguage()
   const status = ref<HomeStatus>('loading')
   const rows = shallowRef<HomeRow[]>([])
+  const genreRows = shallowRef<GenreRow[]>([])
   const addonRows = shallowRef<AddonCatalogRow[]>([])
   const addonError = ref(false)
   const error = ref<LoadError>()
@@ -70,13 +88,16 @@ export function useHome(mode: Ref<HomeMode>) {
   const latest = createLatest()
   const partial = createLatest()
   const addons = createLatest()
+  const genres = createLatest()
   const refreshing = ref(false)
   let fullRun = 0
 
   async function load(quiet = false) {
     partial.cancel()
     addons.cancel()
+    genres.cancel()
     if (!quiet) {
+      genreRows.value = []
       addonRows.value = []
       addonError.value = false
     }
@@ -139,6 +160,26 @@ export function useHome(mode: Ref<HomeMode>) {
     // Тихое перечитывание — обновление тех же рядов, а не новая главная
     if (!quiet)
       loads.value++
+    if (currentMode === 'movies' || currentMode === 'series') {
+      void genres
+        .run(signal =>
+          api.home.getHomeGenreRows(
+            { mode: currentMode, language: currentLanguage, expectedProfileId },
+            { signal },
+          ),
+        )
+        .then((result) => {
+          if (
+            result.status === 'done'
+            && run === fullRun
+            && isTitleViewer(viewer)
+            && mode.value === currentMode
+            && language.value === currentLanguage
+          ) {
+            genreRows.value = result.value.rows
+          }
+        })
+    }
     if (outcome.value.hasAddonCatalogs && currentMode !== 'library') {
       void addons
         .run(signal =>
@@ -233,12 +274,14 @@ export function useHome(mode: Ref<HomeMode>) {
     latest.cancel()
     partial.cancel()
     addons.cancel()
+    genres.cancel()
   })
 
   return {
     status,
     refreshing,
     rows,
+    genreRows,
     addonRows,
     addonError,
     loads,

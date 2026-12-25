@@ -3707,6 +3707,26 @@ export interface CatalogRowInput {
   total?: number;
 }
 
+export interface GenreRowInput {
+  id: "genre";
+  kind: "posters";
+  title: string;
+  ref?: string;
+  name?: string;
+  items: CardInput[];
+  episodes?: EpisodeCardInput[];
+  /**
+   * @min -9007199254740991
+   * @max 9007199254740991
+   */
+  total?: number;
+  genreId: string;
+}
+
+export interface HomeGenreRowsInput {
+  rows: GenreRowInput[];
+}
+
 export interface ReleaseCardInput {
   torrentId: string;
   name: string;
@@ -3842,7 +3862,8 @@ export type HomeRowInput =
   | ContinueRowInput
   | ReleasesRowInput
   | FilesRowInput
-  | CatalogRowInput;
+  | CatalogRowInput
+  | GenreRowInput;
 
 export interface HomeResponseInput {
   rows: HomeRowInput[];
@@ -15893,6 +15914,26 @@ export interface CatalogRow {
   total?: number;
 }
 
+export interface GenreRow {
+  id: "genre";
+  kind: "posters";
+  title: string;
+  ref?: string;
+  name?: string;
+  items: Card[];
+  episodes?: EpisodeCard[];
+  /**
+   * @min -9007199254740991
+   * @max 9007199254740991
+   */
+  total?: number;
+  genreId: string;
+}
+
+export interface HomeGenreRows {
+  rows: GenreRow[];
+}
+
 export interface ReleaseCard {
   torrentId: string;
   name: string;
@@ -16024,7 +16065,12 @@ export interface ContinueRow {
   total?: number;
 }
 
-export type HomeRow = ContinueRow | ReleasesRow | FilesRow | CatalogRow;
+export type HomeRow =
+  | ContinueRow
+  | ReleasesRow
+  | FilesRow
+  | CatalogRow
+  | GenreRow;
 
 export interface HomeResponse {
   rows: HomeRow[];
@@ -24639,6 +24685,8 @@ export type GetAdminCatalogTitleError = MessageResponse;
 
 export type GetHomeError = MessageResponse | MinePersonalError;
 
+export type GetHomeGenreRowsError = MessageResponse | MinePersonalError;
+
 export type GetHomeContinueError = MessageResponse | MinePersonalError;
 
 export type GetIndexersError = MessageResponse;
@@ -27543,6 +27591,37 @@ export class Api<
     ) =>
       this.request<HomeResponse, GetHomeError>({
         path: `/api/home`,
+        method: "GET",
+        query: query,
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags Catalog
+     * @name GetHomeGenreRows
+     * @request GET:/api/home/genres
+     */
+    getHomeGenreRows: (
+      query: {
+        /**
+         * @default "en-US"
+         * @pattern ^[a-z]{2}-[A-Z]{2}$
+         */
+        language?: string;
+        /**
+         * @minLength 1
+         * @maxLength 100
+         */
+        expectedProfileId?: string;
+        mode: "movies" | "series";
+      },
+      params: RequestParams = {},
+    ) =>
+      this.request<HomeGenreRows, GetHomeGenreRowsError>({
+        path: `/api/home/genres`,
         method: "GET",
         query: query,
         format: "json",

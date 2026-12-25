@@ -1,5 +1,7 @@
 import type {
   CatalogRow,
+  GenreRow,
+  HomeGenreMode,
   HomeMode,
   ThemeHomeRowId,
   TmdbHomeRowId,
@@ -21,6 +23,30 @@ const THEMES_PER_DAY = 2
 const TOP_COUNT = 10
 // Одна страница TMDB
 const ROW_LIMIT = 20
+const GENRE_PREVIEW_LIMIT = 12
+
+const GENRES = {
+  movies: [
+    ['878', 'scienceFiction'],
+    ['53', 'thriller'],
+    ['35', 'comedy'],
+    ['28', 'action'],
+    ['18', 'drama'],
+    ['27', 'horror'],
+    ['16', 'animation'],
+    ['12', 'adventure'],
+  ],
+  series: [
+    ['9648', 'mystery'],
+    ['10765', 'scifiFantasy'],
+    ['18', 'drama'],
+    ['35', 'comedy'],
+    ['80', 'crime'],
+    ['10759', 'actionAdventure'],
+    ['99', 'documentary'],
+    ['16', 'animation'],
+  ],
+} as const
 
 interface RowSpec {
   kind: CatalogRow['kind']
@@ -170,6 +196,37 @@ async function loadRow(
   )
 
   return { id, kind: spec.kind, title: `home.rows.${id}`, items }
+}
+
+export async function getHomeGenreRows(
+  mode: HomeGenreMode,
+  language: string,
+): Promise<GenreRow[]> {
+  const results = await Promise.allSettled(
+    GENRES[mode].map(async ([genreId, name]): Promise<GenreRow> => {
+      const request = discoverRequest({ type: mode, genre: genreId }, '')!
+      const items = await loadList({
+        kind: 'posters',
+        path: request.path,
+        type: request.media,
+        params: request.params,
+      }, language)
+
+      return {
+        id: 'genre',
+        kind: 'posters',
+        title: `home.genres.${name}`,
+        genreId,
+        items: items.slice(0, GENRE_PREVIEW_LIMIT),
+      }
+    }),
+  )
+
+  const rows = results.flatMap(result =>
+    result.status === 'fulfilled' && result.value.items.length ? [result.value] : [],
+  )
+  await withRatings(rows.flatMap(row => row.items))
+  return rows
 }
 
 /** Тренд дня — тот же список и та же запись кэша, что у «Топ-10» главной. */
