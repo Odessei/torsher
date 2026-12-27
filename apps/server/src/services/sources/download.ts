@@ -28,6 +28,7 @@ import {
   TorrentSessionConflictError,
   viewerTorrents,
 } from '../torrents/index.ts'
+import { SourceError } from '../torznab/index.ts'
 import { getTitleSources, sourceAllowed } from './index.ts'
 import {
   acquire,
@@ -392,6 +393,12 @@ async function downloadTitleImpl(
     catch (err) {
       if (request.candidateId && err instanceof TorrentSessionConflictError)
         throw err
+      if (request.candidateId && err instanceof SourceError) {
+        throw new WatchError(
+          'torrent_download_failed',
+          'Could not download torrent file from indexer',
+        )
+      }
       if (isSkippable(err))
         continue
 

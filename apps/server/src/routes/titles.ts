@@ -18,7 +18,7 @@ import { localTitleImage } from '../services/library/images.ts'
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import type { EngineTorrentState } from '../services/engine/index.ts'
 import type { RankedRelease, TitleSources } from '../services/sources/index.ts'
-import { messageResponse } from '../dto/common.ts'
+import { conflictResponse, messageResponse } from '../dto/common.ts'
 import { insufficientStorageResponse } from '../dto/playback.ts'
 import { engineUnavailableResponse } from '../dto/torrents.ts'
 import {
@@ -408,7 +408,7 @@ export const titleRoutes: FastifyPluginAsyncZod = async (app) => {
           200: titleWatch,
           202: titleWatch,
           400: messageResponse,
-          409: messageResponse,
+          409: conflictResponse,
           ...guardResponses,
           ...tmdbResponses,
           422: watchErrorResponse,
@@ -715,7 +715,7 @@ export const titleRoutes: FastifyPluginAsyncZod = async (app) => {
         if (err instanceof TorrentSessionConflictError) {
           return reply.code(409).send({
             message: err.message,
-            kind: 'source_conflict',
+            kind: 'torrent_session_conflict',
           })
         }
         if (err instanceof WatchError)
@@ -906,7 +906,7 @@ export const titleRoutes: FastifyPluginAsyncZod = async (app) => {
           200: titleDownloadStart,
           202: titleDownloadStart,
           400: messageResponse,
-          409: messageResponse,
+          409: conflictResponse,
           ...guardResponses,
           ...tmdbResponses,
           422: watchErrorResponse,

@@ -5,6 +5,7 @@ import type { StatusTone } from '~/lib/indexerStatus'
 import {
   ArrowDownToLineIcon,
   ArrowUpIcon,
+  CircleAlertIcon,
   CircleCheckIcon,
   CircleDashedIcon,
   CirclePauseIcon,
@@ -50,7 +51,10 @@ type ViewTorrent = Pick<
   Torrent,
   'status' | 'state' | 'streaming' | 'pauseReason' | 'progress' | 'seeding'
 > & {
-  seedObligation?: Pick<NonNullable<Torrent['seedObligation']>, 'trackerErrorCode'> | null
+  seedObligation?: Pick<
+    NonNullable<Torrent['seedObligation']>,
+    'trackerErrorCode'
+  > | null
 }
 
 /**
@@ -117,14 +121,18 @@ function stateViewOf(torrent: ViewTorrent): DownloadView {
     case 'downloading':
       return view('downloading', 'info', ArrowDownToLineIcon, 'info', 'active')
     case 'stalled': {
-      const trackerError = torrent.seedObligation?.trackerErrorCode
-      return view(
-        trackerError && trackerError !== 'storage' ? 'trackerError' : 'stalled',
-        'warning',
-        ClockIcon,
-        'warning',
-        'active',
-      )
+      const code = torrent.seedObligation?.trackerErrorCode
+      if (code && code !== 'storage') {
+        return view(
+          'trackerError',
+          'destructive',
+          CircleAlertIcon,
+          'destructive',
+          'attention',
+          true,
+        )
+      }
+      return view('stalled', 'warning', ClockIcon, 'warning', 'active')
     }
     case 'seeding':
       return view(

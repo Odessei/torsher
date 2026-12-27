@@ -25,7 +25,10 @@ describe('downloadViewOf', () => {
       state: 'stalled',
       progress: { downloaded: 0, wanted: 128 },
       seedObligation: { trackerErrorCode },
-    })).toMatchObject({ status, group: 'active' })
+    })).toMatchObject({
+      status,
+      group: status === 'trackerError' ? 'attention' : 'active',
+    })
   })
 
   it('просмотренное, которое раздаётся, — в группе «Раздаются»', () => {
@@ -39,6 +42,51 @@ describe('downloadViewOf', () => {
     expect(downloadViewOf(cached('cache'))).toMatchObject({
       status: 'partial',
       group: 'idle',
+    })
+  })
+
+  it('stalled без ошибки трекера остаётся «Ждём пиров»', () => {
+    expect(
+      downloadViewOf({
+        ...cached(null),
+        state: 'stalled',
+        seedObligation: { trackerErrorCode: null },
+      }),
+    ).toMatchObject({
+      status: 'stalled',
+      group: 'active',
+      attention: false,
+    })
+  })
+
+  it.each(['rejected', 'http_status'] as const)(
+    'stalled с ошибкой трекера %s уходит в «Требуют внимания»',
+    (trackerErrorCode) => {
+      expect(
+        downloadViewOf({
+          ...cached(null),
+          state: 'stalled',
+          seedObligation: { trackerErrorCode },
+        }),
+      ).toMatchObject({
+        status: 'trackerError',
+        group: 'attention',
+        attention: true,
+      })
+    },
+  )
+
+  it('stalled с trackerErrorCode storage остаётся «Ждём пиров»', () => {
+    expect(
+      downloadViewOf({
+        ...cached(null),
+        state: 'stalled',
+        seedObligation: { trackerErrorCode: 'storage' },
+      }),
+    ).toMatchObject({
+      status: 'stalled',
+      group: 'active',
+      attention: false,
     })
   })
 })

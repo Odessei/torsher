@@ -75,6 +75,7 @@ func newPrivateTrackerManager(ctx context.Context, dial func(context.Context, st
 // queue behind an unrelated tracker's durable session update.
 type privateStatus struct {
 	seconds int64
+	active  bool
 	code    trackerErrorCode
 	ack     <-chan struct{}
 }
@@ -82,7 +83,7 @@ type privateStatus struct {
 func (m *privateTrackerManager) publish(t *torrent.Torrent) {
 	view := privateStatus{ack: m.acks[t]}
 	if state := m.active[t]; state != nil {
-		view.seconds, view.code = state.seconds, state.code
+		view.seconds, view.code, view.active = state.seconds, state.code, true
 	} else if view.ack == nil {
 		m.published.Delete(t)
 		return
@@ -93,10 +94,10 @@ func (m *privateTrackerManager) publish(t *torrent.Torrent) {
 	m.published.Store(t, view)
 }
 
-func (m *privateTrackerManager) status(t *torrent.Torrent, seconds int64) (int64, trackerErrorCode, bool) {
+func (m *privateTrackerManager) status(t *torrent.Torrent, seconds int64) (int64, trackerErrorCode, bool, bool) {
 	raw, _ := m.published.Load(t)
 	view, _ := raw.(privateStatus)
-	return max(seconds, view.seconds), view.code, view.ack != nil && !flagClosed(view.ack)
+	return max(seconds, view.seconds), view.code, view.ack != nil && !flagClosed(view.ack), view.active
 }
 
 // Called while holding the hash operation. Require a completed error response
@@ -108,6 +109,49 @@ func (m *privateTrackerManager) failedStartForReplacement(t *torrent.Torrent) bo
 	return state != nil && state.pending == nil && state.attempted &&
 		!state.started && state.success.IsZero() && state.seconds == 0 && m.acks[t] == nil &&
 		(state.code == trackerRejected || state.code == trackerHTTPDenied || state.code == trackerHTTPStatus)
+}
+
+func (m *privateTrackerManager) isRejected(t *torrent.Torrent, saved savedTorrent) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if state := m.active[t]; state != nil {
+		return isReplaceableTrackerError(state.code)
+	}
+	return isReplaceableTrackerError(saved.LastTrackerError)
+}
+
+func (m *privateTrackerManager) replaceEndpoint(t *torrent.Torrent) {
+	m.mu.Lock()
+	state := m.active[t]
+	if state == nil {
+		m.mu.Unlock()
+		return
+	}
+	cancel := state.cancel
+	oldClient := state.client
+	oldPending := state.pending
+	state.client = nil
+	state.code = ""
+	state.next = time.Time{}
+	state.pending = nil
+	state.cancel = nil
+	state.started = false
+	m.publish(t)
+	if oldClient != nil && oldPending != nil && m.ctx.Err() == nil {
+		m.workers.Add(1)
+		go func() {
+			defer m.workers.Done()
+			<-oldPending
+			oldClient.close()
+		}()
+	}
+	m.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	if oldClient != nil && (oldPending == nil || m.ctx.Err() != nil) {
+		oldClient.close()
+	}
 }
 
 func (m *privateTrackerManager) request(a *api, t *torrent.Torrent, event tracker.AnnounceEvent, complete bool) tracker.AnnounceRequest {
@@ -209,9 +253,16 @@ func (m *privateTrackerManager) advance(a *api, t *torrent.Torrent, endpoint str
 				state.code = result.code
 				state.next = now.Add(privateTrackerRetry)
 				state.countedAt = time.Time{}
+				if result.code != "storage" && saved.LastTrackerError != result.code {
+					if err := a.session.updateAnnouncement(hash, func(s *savedTorrent) { s.LastTrackerError = result.code }); err != nil {
+						a.logger.Warn("save private tracker error", "infoHash", hash.HexString(), "err", err)
+					} else {
+						saved.LastTrackerError = result.code
+					}
+				}
 			} else {
 				leftZero := result.leftZeroOff != nil && complete && !flagClosed(result.leftZeroOff)
-				if result.event == tracker.Started || leftZero {
+				if result.event == tracker.Started || leftZero || saved.LastTrackerError != "" {
 					if err := a.session.updateAnnouncement(hash, func(s *savedTorrent) {
 						if result.event == tracker.Started {
 							s.StartAnnounceState = announceAccepted
@@ -219,11 +270,13 @@ func (m *privateTrackerManager) advance(a *api, t *torrent.Torrent, endpoint str
 						if leftZero {
 							s.LeftZeroAccepted = true
 						}
+						s.LastTrackerError = ""
 					}); err != nil {
 						state.code = "storage"
 						state.next = now.Add(privateTrackerRetry)
 						return
 					}
+					saved.LastTrackerError = ""
 				}
 				state.code = ""
 				state.started = true
@@ -272,6 +325,11 @@ func (m *privateTrackerManager) advance(a *api, t *torrent.Torrent, endpoint str
 		if code != "" {
 			state.code = code
 			state.next = now.Add(privateTrackerRetry)
+			if saved.LastTrackerError != code {
+				if err := a.session.updateAnnouncement(hash, func(s *savedTorrent) { s.LastTrackerError = code }); err != nil {
+					a.logger.Warn("save private tracker error", "infoHash", hash.HexString(), "err", err)
+				}
+			}
 			return
 		}
 	}

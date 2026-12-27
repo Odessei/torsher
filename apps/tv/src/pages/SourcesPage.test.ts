@@ -257,3 +257,21 @@ it('keeps episode selection on the resolver path', async () => {
     }),
   )
 })
+it('maps torrent download failure to a dedicated error key', async () => {
+  mocks.status.mockReturnValue(422)
+  mocks.body.mockResolvedValue({ kind: 'torrent_download_failed' })
+  mocks.open.mockRejectedValue(new Error('download'))
+  await mount()
+  mocks.select('first')
+  await settle()
+  expect(mocks.message()).toBe('watch.errors.torrentDownload')
+})
+it('maps private session conflict to a dedicated error key', async () => {
+  mocks.status.mockReturnValue(409)
+  mocks.body.mockResolvedValue({ kind: 'torrent_session_conflict' })
+  mocks.open.mockRejectedValue(new Error('conflict'))
+  await mount()
+  mocks.select('first')
+  await settle()
+  expect(mocks.message()).toBe('watch.errors.sessionConflict')
+})

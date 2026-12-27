@@ -405,6 +405,12 @@ export async function retryTorrent(torrent: Torrent) {
   return (await addMagnet(torrent.magnet)).torrent
 }
 
+const REPLACEABLE_TRACKER_ERRORS = new Set([
+  'rejected',
+  'http_status',
+  'invalid_url',
+])
+
 /** Раздача из `.torrent`: файлы известны сразу, движок только проверяет файл */
 export async function addTorrentFile(
   bytes: Uint8Array,
@@ -421,64 +427,149 @@ export async function addTorrentFile(
     : trackerIdentity(details)
 
   const useExisting = async (existing: Torrent): Promise<AddResult> => {
-    if (
-      (isPrivate || existing.isPrivate)
-      && (!isPrivate
-        || !existing.isPrivate
-        || existing.source === 'magnet'
-        || existing.trackerFingerprint !== details.trackerFingerprint
-        || !existing.trackerFingerprint)
-    ) {
-      if (
-        !options.refreshForTitle
-        || existing.titleId !== options.refreshForTitle
-        || !existing.inEngine
-        || !existing.isPrivate
-        || !policy?.isPrivate
-        || !existing.trackerFingerprint
-        || !details.trackerFingerprint
-        || existing.trackerFingerprint === details.trackerFingerprint
-        || existing.startAnnounceState === 'accepted'
-        || existing.leftZeroAccepted
-        || existing.seededSeconds !== 0
-        || existing.verifiedComplete
-        || existing.completedAt
-      ) {
-        throw new TorrentSessionConflictError()
-      }
+    if (isPrivate || existing.isPrivate) {
+      const sameIdentity
+        = isPrivate
+          && existing.isPrivate
+          && existing.source !== 'magnet'
+          && Boolean(details.trackerFingerprint)
+          && existing.trackerFingerprint === details.trackerFingerprint
+      if (!sameIdentity) {
+        const canReplaceHost
+          = isPrivate
+            && existing.isPrivate
+            && existing.source !== 'magnet'
+            && Boolean(details.trackerFingerprint)
+            && Boolean(existing.primaryTrackerHost)
+            && existing.primaryTrackerHost === details.primaryTrackerHost
+        if (!canReplaceHost) {
+          if (
+            !options.refreshForTitle
+            || existing.titleId !== options.refreshForTitle
+            || !existing.inEngine
+            || !existing.isPrivate
+            || !policy?.isPrivate
+            || !existing.trackerFingerprint
+            || !details.trackerFingerprint
+            || existing.trackerFingerprint === details.trackerFingerprint
+            || existing.startAnnounceState === 'accepted'
+            || existing.leftZeroAccepted
+            || existing.seededSeconds !== 0
+            || existing.verifiedComplete
+            || existing.completedAt
+          ) {
+            throw new TorrentSessionConflictError()
+          }
 
-      try {
-        await retireRejectedSource(infoHash)
-      }
-      catch (err) {
+          try {
+            await retireRejectedSource(infoHash)
+          }
+          catch (err) {
+            if (
+              err instanceof EngineError
+              && (err.kind === 'not_found'
+                || err.engineCode === 'torrent_obligation_unmet')
+            ) {
+              throw new TorrentSessionConflictError()
+            }
+            throw err
+          }
+
+          const refreshed = update(existing.id, {
+            ...readyFields(bytes, details),
+            ...privacy,
+            name,
+            source: 'file',
+            magnet: null,
+            inEngine: false,
+            startAnnounceState: null,
+            trackerErrorCode: null,
+          })
+          const torrent
+            = existing.retention === 'keep' && existing.selectedFiles?.length
+              ? await downloadFilesImpl(refreshed, existing.selectedFiles, {
+                  origin: 'preserve',
+                })
+              : refreshed
+          notifyReady(torrent)
+          return { torrent, created: false }
+        }
+
+        let trackerErrorCode = existing.trackerErrorCode
+        let live: EngineTorrentState | undefined
+        if (existing.inEngine) {
+          if (!isEngineReady())
+            throw engineUnavailableError()
+          try {
+            live = await torrentStats(existing.infoHash)
+            trackerErrorCode = live.trackerErrorCode ?? null
+          }
+          catch (err) {
+            if (!(err instanceof EngineError && err.kind === 'not_found'))
+              throw err
+          }
+        }
         if (
-          err instanceof EngineError
-          && (err.kind === 'not_found'
-            || err.engineCode === 'torrent_obligation_unmet')
+          !trackerErrorCode
+          || !REPLACEABLE_TRACKER_ERRORS.has(trackerErrorCode)
         ) {
           throw new TorrentSessionConflictError()
         }
-        throw err
-      }
 
-      const refreshed = update(existing.id, {
-        ...readyFields(bytes, details),
-        ...privacy,
-        name,
-        source: 'file',
-        magnet: null,
-        inEngine: false,
-        startAnnounceState: null,
-        trackerErrorCode: null,
-      })
-      const torrent
-        = existing.retention === 'keep' && existing.selectedFiles?.length
-          ? await downloadFilesImpl(refreshed, existing.selectedFiles, {
-              origin: 'preserve',
-            })
-          : refreshed
-      notifyReady(torrent)
-      return { torrent, created: false }
+        const nextFile = Buffer.from(bytes)
+        if (existing.inEngine) {
+          const paused = live
+            ? live.paused || existing.pauseReason !== null
+            : existing.pauseReason !== null
+          const admitted = live
+            ? !live.awaitingAdmission && existing.pauseReason === null
+            : existing.pauseReason === null
+          try {
+            await addTorrent(
+              nextFile,
+              downloadOrder(existing, existing.selectedFiles ?? []),
+              downloadDirValue(torrentDir(existing)) ?? undefined,
+              priorityWithin(
+                existing,
+                existing.selectedFiles ?? [],
+                'firstFiles',
+              ) ?? [],
+              priorityWithin(
+                existing,
+                existing.selectedFiles ?? [],
+                'lowFiles',
+              ) ?? [],
+              paused,
+              {
+                isPrivate: true,
+                admitted,
+              },
+            )
+          }
+          catch (err) {
+            if (
+              err instanceof EngineError
+              && err.engineCode === 'torrent_session_conflict'
+            ) {
+              throw new TorrentSessionConflictError()
+            }
+            throw err
+          }
+        }
+
+        const refreshed = update(existing.id, {
+          ...(existing.status === 'ready'
+            ? {}
+            : { ...readyFields(bytes, details), name }),
+          torrentFile: nextFile,
+          trackerFingerprint: details.trackerFingerprint ?? null,
+          primaryTrackerHost: details.primaryTrackerHost ?? null,
+          trackerErrorCode: null,
+        })
+        if (existing.status !== 'ready')
+          notifyReady(refreshed)
+        return { torrent: refreshed, created: false }
+      }
     }
     if (existing.status === 'ready')
       return { torrent: existing, created: false }

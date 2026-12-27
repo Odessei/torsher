@@ -759,10 +759,10 @@ describe('post /api/titles/:id/watch', () => {
 
 describe('экран «Источники» и «Файлы»', () => {
   it.each([
-    ['missing torrent file', 422, 'source_unavailable'],
-    ['existing private tracker session', 409, 'source_conflict'],
+    ['missing torrent file', 422, 'torrent_download_failed'],
+    ['existing private tracker session', 409, 'torrent_session_conflict'],
   ] as const)('reports %s when opening a selected source', async (_reason, status, kind) => {
-    if (kind === 'source_unavailable') {
+    if (kind === 'torrent_download_failed') {
       overrides['GET a.indexer.example/torznab/api'] = () =>
         new Response(searchXml.replace(/<torznab:attr name="infohash"[^>]*\/>/, ''))
       overrides['GET indexer.example/download/101'] = () =>
@@ -793,7 +793,7 @@ describe('экран «Источники» и «Файлы»', () => {
     expect(response.statusCode).toBe(status)
     expect(response.json().kind).toBe(kind)
     const stored = getDb().select().from(torrents).all()
-    if (kind === 'source_conflict')
+    if (kind === 'torrent_session_conflict')
       expect(stored).toMatchObject([{ trackerFingerprint: 'existing-tracker', isPrivate: true }])
     else
       expect(stored).toEqual([])
