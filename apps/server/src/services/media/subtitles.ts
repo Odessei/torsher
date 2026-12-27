@@ -5,6 +5,7 @@ import { open } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
 import { matchFiles } from '@torsher/release-parser'
 import { config } from '../../config.ts'
+import { parseAss } from './ass.ts'
 import { parseWebVtt } from './webvtt.ts'
 
 /** Внешние субтитры в раздаче рядом с видео */
@@ -225,6 +226,11 @@ export function convertSubtitle(
   text: string,
   format: ExternalSubtitle['format'],
 ) {
+  if (format === 'ass') {
+    const cues = parseAss(text)
+    if (cues.some(cue => cue.placement))
+      return Promise.resolve(cues)
+  }
   return new Promise<Cue[]>((resolve, reject) => {
     const child = spawn(
       config.ffmpegPath,

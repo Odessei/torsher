@@ -35,14 +35,21 @@ export function useSubtitles(
     () => position.value - offsetMs.value / 1000,
   )
 
-  const html = computed(() => {
+  const active = computed(() => {
     const seconds = effectiveSeconds.value
-    if (seconds < 0)
-      return ''
-    return activeCues(cues.value, seconds)
-      .map(cue => subtitleHtml(cue.text))
-      .join('<br>')
+    return seconds < 0 ? [] : activeCues(cues.value, seconds)
   })
+  const positioned = computed(() => {
+    const placements: NonNullable<TimedCue['placement']>[] = []
+    for (const cue of active.value) {
+      if (cue.placement)
+        placements.push(cue.placement)
+    }
+    return placements
+  })
+  const html = computed(() => active.value.filter(cue => !cue.placement)
+    .map(cue => subtitleHtml(cue.text))
+    .join('<br>'))
 
   function loadWindow() {
     const target = current
@@ -65,7 +72,7 @@ export function useSubtitles(
         if (pending !== request || current !== target)
           return
         const fresh = window.filter((cue) => {
-          const key = `${cue.start}|${cue.end}|${cue.text}`
+          const key = `${cue.start}|${cue.end}|${cue.text}|${JSON.stringify(cue.placement ?? null)}`
           if (known.has(key))
             return false
           known.add(key)
@@ -120,5 +127,5 @@ export function useSubtitles(
 
   onScopeDispose(hide)
 
-  return { show, hide, html, setOffset }
+  return { show, hide, html, positioned, setOffset }
 }

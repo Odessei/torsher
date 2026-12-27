@@ -283,7 +283,26 @@ export const subtitleQuery = z.object({
 export const subtitleCues = z
   .object({
     cues: z.array(
-      z.object({ start: z.number(), end: z.number(), text: z.string() }),
+      z.object({
+        start: z.number(),
+        end: z.number(),
+        text: z.string(),
+        placement: z.object({
+          x: z.number().min(-1).max(2),
+          y: z.number().min(-1).max(2),
+          anchor: z.number().int().min(1).max(9),
+          size: z.number().positive().max(0.4).optional(),
+          color: z.string().regex(/^#[\da-f]{6}$/).optional(),
+          bold: z.boolean().optional(),
+          italic: z.boolean().optional(),
+          spans: z.array(z.object({
+            text: z.string(),
+            hidden: z.literal(true).optional(),
+            size: z.number().positive().max(0.4).optional(),
+            color: z.string().regex(/^#[\da-f]{6}$/).optional(),
+          })),
+        }).optional(),
+      }),
     ),
     // Реплик больше не будет: внешний файл или дорожка прочитана до конца
     done: z.boolean(),

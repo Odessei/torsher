@@ -957,6 +957,9 @@ async function prepare(
         audioStream: session.audioStream,
         audio: decision.audio ?? 'aac',
         subtitleStreams: textSubtitles(media).map(track => track.index),
+        assSubtitleStreams: new Set(textSubtitles(media)
+          .filter(track => track.codec === 'ass')
+          .map(track => track.index)),
         starts,
         cues,
         videoDelay: media.video.videoDelay,

@@ -89,3 +89,29 @@ it('loads immediately after a seek and ignores a late response for the old windo
     stop()
   }
 })
+
+it('renders positioned signs separately and applies the same offset and track lifecycle', async () => {
+  const placement = { x: 0.25, y: 0.25, anchor: 7, spans: [{ text: 'Level' }] }
+  getCues.mockResolvedValueOnce({
+    cues: [cue, { ...cue, text: 'Level', placement }],
+    done: true,
+  })
+  getCues.mockResolvedValueOnce({ cues: [cue], done: true })
+  const { position, subtitles, stop } = setup(5)
+  try {
+    subtitles.show('session', 's3', 500)
+    await Promise.resolve()
+    expect(subtitles.html.value).toBe('Subtitle')
+    expect(subtitles.positioned.value).toEqual([placement])
+    position.value = 6.5
+    expect(subtitles.positioned.value).toEqual([])
+    position.value = 5
+    subtitles.show('session', 's2')
+    await Promise.resolve()
+    expect(subtitles.html.value).toBe('Subtitle')
+    expect(subtitles.positioned.value).toEqual([])
+  }
+  finally {
+    stop()
+  }
+})

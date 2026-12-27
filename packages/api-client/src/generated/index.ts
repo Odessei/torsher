@@ -8022,6 +8022,45 @@ export interface SubtitleCuesInput {
     start: number;
     end: number;
     text: string;
+    placement?: {
+      /**
+       * @min -1
+       * @max 2
+       */
+      x: number;
+      /**
+       * @min -1
+       * @max 2
+       */
+      y: number;
+      /**
+       * @min 1
+       * @max 9
+       */
+      anchor: number;
+      /**
+       * @min 0
+       * @exclusiveMin true
+       * @max 0.4
+       */
+      size?: number;
+      /** @pattern ^#[\da-f]{6}$ */
+      color?: string;
+      bold?: boolean;
+      italic?: boolean;
+      spans: {
+        text: string;
+        hidden?: true;
+        /**
+         * @min 0
+         * @exclusiveMin true
+         * @max 0.4
+         */
+        size?: number;
+        /** @pattern ^#[\da-f]{6}$ */
+        color?: string;
+      }[];
+    };
   }[];
   done: boolean;
 }
@@ -20214,6 +20253,45 @@ export interface SubtitleCues {
     start: number;
     end: number;
     text: string;
+    placement?: {
+      /**
+       * @min -1
+       * @max 2
+       */
+      x: number;
+      /**
+       * @min -1
+       * @max 2
+       */
+      y: number;
+      /**
+       * @min 1
+       * @max 9
+       */
+      anchor: number;
+      /**
+       * @min 0
+       * @exclusiveMin true
+       * @max 0.4
+       */
+      size?: number;
+      /** @pattern ^#[\da-f]{6}$ */
+      color?: string;
+      bold?: boolean;
+      italic?: boolean;
+      spans: {
+        text: string;
+        hidden?: true;
+        /**
+         * @min 0
+         * @exclusiveMin true
+         * @max 0.4
+         */
+        size?: number;
+        /** @pattern ^#[\da-f]{6}$ */
+        color?: string;
+      }[];
+    };
   }[];
   done: boolean;
 }

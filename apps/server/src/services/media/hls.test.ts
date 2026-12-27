@@ -912,6 +912,69 @@ describe.runIf(hasFfmpeg())('hlsTranscode на ffmpeg', () => {
     expect(tail.length).toBeGreaterThan(0)
     expect(tail[0]!.text).toMatch(/^Реплика \d+$/)
   }, 60_000)
+
+  it('preserves embedded ASS positions while extracting SRT from the same video', async () => {
+    const script = join(dir, 'positioned.ass')
+    const input = join(dir, 'with-ass.mkv')
+    writeFileSync(script, `[Script Info]
+ScriptType: v4.00+
+PlayResX: 640
+PlayResY: 360
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Default,Arial,24,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,2,0,2,10,10,10,1
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:38.00,0:00:39.30,Default,,0,0,0,,${String.raw`{\an7\pos(160,90)}Level\h18{\1a&HFF&}xxxxxx`}
+`)
+    execFileSync('ffmpeg', [
+      '-v',
+      'error',
+      '-y',
+      '-i',
+      file,
+      '-i',
+      script,
+      '-map',
+      '0',
+      '-map',
+      '1:s',
+      '-c',
+      'copy',
+      input,
+    ])
+    const starts = segmentStarts(40, null)
+    const transcode = new HlsTranscode(
+      join(dir, `out-${transcodes.length}`),
+      {
+        url: () => input,
+        videoStream: 0,
+        audioStream: 1,
+        audio: 'aac',
+        subtitleStreams: [2, 3],
+        assSubtitleStreams: new Set([3]),
+        starts,
+        duration: 40,
+      },
+      { debug: () => {}, warn: () => {} },
+    )
+    transcodes.push(transcode)
+
+    await segmentPath(transcode, starts.length - 1)
+    await vi.waitFor(async () => {
+      expect(await transcode.cues(3)).toEqual([
+        expect.objectContaining({
+          start: 38,
+          end: 39.3,
+          text: 'Level\u00A018',
+          placement: expect.objectContaining({ x: 0.25, y: 0.25, anchor: 7 }),
+        }),
+      ])
+    })
+    expect((await transcode.cues(2)).some(cue =>
+      cue.text === 'Реплика 20' && cue.placement === undefined)).toBe(true)
+  }, 60_000)
+
   function listOf(transcode: HlsTranscode, runId: number) {
     const path = join(transcode.dir, `list-${runId}.csv`)
 
