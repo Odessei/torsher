@@ -64,7 +64,7 @@ export { cachedTitleAge } from './certification.ts'
 
 export { fetchTmdbImage, TmdbError } from './client.ts'
 export { discoverTitles, getGenres } from './discover.ts'
-export { getHomeRows, getTrendingBackdrops } from './home.ts'
+export { getHomeGenreRows, getHomeRows, getTrendingBackdrops } from './home.ts'
 export { getTitleIdentity } from './identity.ts'
 export type { TitleIdentity, TitleName, TitleNameKind } from './identity.ts'
 

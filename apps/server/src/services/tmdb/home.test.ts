@@ -9,7 +9,7 @@ import {
 } from 'vitest'
 import { migrateDb } from '../../db/index.ts'
 import { emptyList, movieList, trendingAll, tvList } from './fixtures/index.ts'
-import { getHomeRows, themesOf } from './home.ts'
+import { getHomeGenreRows, getHomeRows, themesOf } from './home.ts'
 
 const fetchMock = vi.fn<typeof fetch>()
 
@@ -67,6 +67,35 @@ const allLists = {
   '/movie/top_rated': movieList,
   '/tv/top_rated': tvList,
 }
+
+describe('getHomeGenreRows', () => {
+  it.each([
+    ['movies', 'movie', ['878', '53', '35', '28', '18', '27', '16', '12']],
+    ['series', 'tv', ['9648', '10765', '18', '35', '80', '10759', '99', '16']],
+  ] as const)('loads eight genres with the correct media type for %s', async (mode, media, ids) => {
+    respondByPath({ '/discover/movie': movieList, '/discover/tv': tvList })
+
+    const rows = await getHomeGenreRows(mode, freshLanguage())
+    const requests = requested().filter(url => url.pathname.startsWith('/3/discover/'))
+    expect(requests.map(url => url.pathname)).toEqual(ids.map(() => `/3/discover/${media}`))
+    expect(requests.map(url => url.searchParams.get('with_genres'))).toEqual(ids)
+    expect(rows.map(row => row.genreId)).toEqual(ids)
+    expect(rows.every(row => row.items.length > 0 && row.items.length <= 12)).toBe(true)
+  })
+
+  it('skips unavailable and empty genres without losing the other rows', async () => {
+    fetchMock.mockImplementation(async (input) => {
+      const genre = new URL(String(input)).searchParams.get('with_genres')
+      if (genre === '53')
+        return json({}, 500)
+      return json(genre === '35' ? emptyList : movieList)
+    })
+
+    const rows = await getHomeGenreRows('movies', freshLanguage())
+
+    expect(rows.map(row => row.genreId)).toEqual(['878', '28', '18', '27', '16', '12'])
+  })
+})
 
 describe('getHomeRows', () => {
   it('собирает главную по порядку, Топ-10 первым', async () => {
