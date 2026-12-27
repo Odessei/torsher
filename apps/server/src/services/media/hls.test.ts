@@ -925,6 +925,7 @@ Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour,
 Style: Default,Arial,24,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,2,0,2,10,10,10,1
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,Earlier subtitle
 Dialogue: 0,0:00:38.00,0:00:39.30,Default,,0,0,0,,${String.raw`{\an7\pos(160,90)}Level\h18{\1a&HFF&}xxxxxx`}
 `)
     execFileSync('ffmpeg', [
