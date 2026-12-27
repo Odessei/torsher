@@ -83,11 +83,9 @@ const progressClientId = playbackIdentity()
 let progressSequence = 0
 
 let profile: CreatePlaybackInput['device'] | undefined
-const failedAudioCodecs = new Set<string>()
 
-/** Reset cached device profile and failed audio codecs (used in tests). */
-export function resetFailedAudioCodecs() {
-  failedAudioCodecs.clear()
+/** Reset the cached device profile between tests. */
+export function resetDeviceProfile() {
   profile = undefined
 }
 
@@ -102,7 +100,7 @@ function deviceProfile(room?: CreatePlaybackInput['room']) {
   profile
     ??= (nativeDeviceProfile() as CreatePlaybackInput['device'] | undefined)
       ?? deviceProfileOf(browserMediaSupport(isWebos()))
-  return withoutAudioCodecs(profile, failedAudioCodecs)
+  return profile
 }
 
 /**
@@ -562,7 +560,7 @@ export function usePlayback(
           }
         }
       }
-      const device = deviceProfile(room)
+      const device = withoutAudioCodecs(deviceProfile(room), failedAudioCodecs)
       created = await api.playback.postPlayback(
         {
           ...(previousAddon ? { addonSessionId: previousAddon } : source),
@@ -570,15 +568,7 @@ export function usePlayback(
           ...(!guestSession.value && !room && { addonSubtitles: true }),
           room,
           title,
-          device:
-            device && failedAudioCodecs.size > 0
-              ? {
-                  ...device,
-                  audio: device.audio.filter(
-                    codec => !failedAudioCodecs.has(codec),
-                  ),
-                }
-              : device,
+          device,
           language: i18n.global.locale.value as CreatePlaybackInput['language'],
           voiceStudio,
           viewing: pendingViewing,
@@ -747,7 +737,7 @@ export function usePlayback(
     allowDecodeFallback = true,
   ) {
     const current = playback.value
-    const device = deviceProfile(room)
+    const device = withoutAudioCodecs(deviceProfile(room), failedAudioCodecs)
     const codec = directAudioFallbackCodec({
       mode: current?.mode,
       reasons: current?.reasons,

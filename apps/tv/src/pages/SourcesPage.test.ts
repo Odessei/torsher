@@ -16,7 +16,6 @@ const mocks = vi.hoisted(() => ({
   open: vi.fn(),
   push: vi.fn(),
   back: vi.fn(),
-  status: vi.fn(() => 422),
   body: vi.fn(),
   status: vi.fn(),
   select: (_id: string) => {},

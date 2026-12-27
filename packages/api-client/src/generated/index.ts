@@ -3347,7 +3347,12 @@ export interface TitleWatchInput {
 
 export interface WatchErrorResponseInput {
   message: string;
-  kind: "no_sources" | "not_playable" | "candidate_gone" | "source_unavailable" | "torrent_download_failed";
+  kind:
+    | "no_sources"
+    | "not_playable"
+    | "candidate_gone"
+    | "source_unavailable"
+    | "torrent_download_failed";
 }
 
 export interface TitleOpenConflictInput {
@@ -15538,7 +15543,12 @@ export interface TitleWatch {
 
 export interface WatchErrorResponse {
   message: string;
-  kind: "no_sources" | "not_playable" | "candidate_gone" | "source_unavailable" | "torrent_download_failed";
+  kind:
+    | "no_sources"
+    | "not_playable"
+    | "candidate_gone"
+    | "source_unavailable"
+    | "torrent_download_failed";
 }
 
 export interface TitleOpenConflict {
@@ -24621,7 +24631,8 @@ export type ConfirmGuestPairingError =
   | TooManyAttemptsResponse;
 
 export type ConfirmGuestPairingByOwnerError =
-  MessageResponse | TooManyAttemptsResponse;
+  | MessageResponse
+  | TooManyAttemptsResponse;
 
 export type ClaimGuestPairingError = MessageResponse | TooManyAttemptsResponse;
 
@@ -25023,10 +25034,13 @@ export type DeleteAdminCollectionTitleError = MessageResponse;
 export type GetTorrentsError = MessageResponse;
 
 export type PostTorrentError =
-  MessageResponse | ConflictResponse | EngineUnavailableResponse;
+  | MessageResponse
+  | ConflictResponse
+  | EngineUnavailableResponse;
 
 export type PostTorrentUpdateError =
-  MessageResponse | EngineUnavailableResponse;
+  | MessageResponse
+  | EngineUnavailableResponse;
 
 export type GetTorrentUpdatesError = MessageResponse;
 

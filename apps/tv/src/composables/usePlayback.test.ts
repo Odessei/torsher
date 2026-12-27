@@ -5,7 +5,7 @@ import type {
 } from '@torsher/api-client'
 import { effectScope } from 'vue'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { resetFailedAudioCodecs, usePlayback } from './usePlayback.ts'
+import { resetDeviceProfile, usePlayback } from './usePlayback.ts'
 import { guestSession } from '../lib/guestSession.ts'
 import {
   restartScope,
@@ -69,7 +69,7 @@ function ready(sessionId: string) {
 beforeEach(() => {
   vi.useFakeTimers()
   vi.resetAllMocks()
-  resetFailedAudioCodecs()
+  resetDeviceProfile()
   mocks.nativeProfile = {}
   setTitleViewer(undefined)
   setTitleViewer('A')
@@ -78,6 +78,14 @@ beforeEach(() => {
 })
 
 it('retries native audio initialization with the same track and position', async () => {
+  mocks.nativeProfile = {
+    containers: ['mkv'],
+    video: ['hevc'],
+    audio: ['aac', 'ac3', 'dts'],
+    audioTracks: true,
+    embeddedSubtitles: true,
+    hls: true,
+  }
   mocks.post
     .mockResolvedValueOnce(ready('direct-session'))
     .mockResolvedValueOnce({ ...ready('hls-session'), mode: 'hls' })
@@ -146,7 +154,7 @@ it('keeps notification scope captured at player creation after A/B/A, even for l
 })
 afterEach(() => {
   guestSession.value = undefined
-  resetFailedAudioCodecs()
+  resetDeviceProfile()
   vi.useRealTimers()
 })
 
