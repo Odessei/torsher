@@ -39,8 +39,14 @@ export function useSubtitles(
     const seconds = effectiveSeconds.value
     return seconds < 0 ? [] : activeCues(cues.value, seconds)
   })
-  const positioned = computed(() => active.value.flatMap(cue =>
-    cue.placement ? [cue.placement] : []))
+  const positioned = computed(() => {
+    const placements: NonNullable<TimedCue['placement']>[] = []
+    for (const cue of active.value) {
+      if (cue.placement)
+        placements.push(cue.placement)
+    }
+    return placements
+  })
   const html = computed(() => active.value.filter(cue => !cue.placement)
     .map(cue => subtitleHtml(cue.text))
     .join('<br>'))

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { TimedCue } from '../../lib/tracks.ts'
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 
 type Placement = NonNullable<TimedCue['placement']>
 const props = defineProps<{
@@ -14,25 +14,59 @@ const aspect = computed(() =>
     ? props.width / props.height
     : 16 / 9)
 
+const overlay = ref<HTMLDivElement>()
+const available = shallowRef({ width: 0, height: 0 })
+let resizes: ResizeObserver | undefined
+
+onMounted(() => {
+  const element = overlay.value
+  if (!element)
+    return
+  available.value = { width: element.clientWidth, height: element.clientHeight }
+  resizes = new ResizeObserver(([entry]) => {
+    if (entry) {
+      const { width, height } = entry.contentRect
+      available.value = { width, height }
+    }
+  })
+  resizes.observe(element)
+})
+onBeforeUnmount(() => resizes?.disconnect())
+
+const frame = computed(() => {
+  const { width, height } = available.value
+  return {
+    width: Math.min(width, height * aspect.value),
+    height: Math.min(height, width / aspect.value),
+  }
+})
+
+function fontSize(size: number) {
+  return `${frame.value.height * size}px`
+}
+
 function position(cue: Placement) {
   const column = (cue.anchor - 1) % 3
   const row = Math.floor((cue.anchor - 1) / 3)
   return {
-    'left': `${cue.x * 100}%`,
-    'top': `${cue.y * 100}%`,
-    'transform': `translate(${column * -50}%, ${(row - 2) * 50}%)`,
-    'textAlign': (['left', 'center', 'right'] as const)[column],
-    'color': cue.color,
-    'fontWeight': cue.bold ? 'bold' : undefined,
-    'fontStyle': cue.italic ? 'italic' : undefined,
-    '--ass-size': (cue.size ?? 0.045) * 100,
+    left: `${cue.x * 100}%`,
+    top: `${cue.y * 100}%`,
+    transform: `translate(${column * -50}%, ${(row - 2) * 50}%)`,
+    textAlign: (['left', 'center', 'right'] as const)[column],
+    color: cue.color,
+    fontWeight: cue.bold ? 'bold' : undefined,
+    fontStyle: cue.italic ? 'italic' : undefined,
+    fontSize: fontSize(cue.size ?? 0.045),
   }
 }
 </script>
 
 <template>
-  <div class="positioned-subtitles" :style="{ '--ass-aspect': aspect }">
-    <div class="positioned-subtitles__frame">
+  <div ref="overlay" class="positioned-subtitles">
+    <div
+      class="positioned-subtitles__frame"
+      :style="{ width: `${frame.width}px`, height: `${frame.height}px` }"
+    >
       <div
         v-for="(cue, i) in cues"
         :key="i"
@@ -42,12 +76,11 @@ function position(cue: Placement) {
         <span
           v-for="(span, index) in cue.spans"
           :key="index"
-          class="positioned-subtitles__span"
           :aria-hidden="span.hidden"
           :style="{
-            'visibility': span.hidden ? 'hidden' : undefined,
-            'color': span.color,
-            '--ass-size': span.size ? span.size * 100 : undefined,
+            visibility: span.hidden ? 'hidden' : undefined,
+            color: span.color,
+            fontSize: span.size ? fontSize(span.size) : undefined,
           }"
           v-text="span.text"
         />
@@ -64,17 +97,11 @@ function position(cue: Placement) {
   display: grid;
   place-items: center;
   pointer-events: none;
-  container-type: size;
 }
 
 .positioned-subtitles__frame {
   position: relative;
-  width: 100%;
-  height: 100%;
-  width: min(100cqw, calc(100cqh * var(--ass-aspect)));
-  height: min(100cqh, calc(100cqw / var(--ass-aspect)));
   overflow: hidden;
-  container-type: size;
 }
 
 .positioned-subtitles__cue {
@@ -85,10 +112,5 @@ function position(cue: Placement) {
   line-height: 1.05;
   white-space: pre;
   text-shadow: 0 1px 2px black;
-}
-
-.positioned-subtitles__span {
-  font-size: calc(var(--ass-size) * 1vh);
-  font-size: calc(var(--ass-size) * 1cqh);
 }
 </style>
