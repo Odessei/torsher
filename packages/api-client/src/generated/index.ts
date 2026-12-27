@@ -8018,6 +8018,7 @@ export interface PlaybackErrorInput {
 }
 
 export interface SubtitleCuesInput {
+  ass?: string;
   cues: {
     start: number;
     end: number;
@@ -20249,6 +20250,7 @@ export interface PlaybackError {
 }
 
 export interface SubtitleCues {
+  ass?: string;
   cues: {
     start: number;
     end: number;

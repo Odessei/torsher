@@ -282,6 +282,7 @@ export const subtitleQuery = z.object({
 
 export const subtitleCues = z
   .object({
+    ass: z.string().optional(),
     cues: z.array(
       z.object({
         start: z.number(),

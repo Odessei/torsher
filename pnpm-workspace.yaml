@@ -31,4 +31,5 @@ overrides:
 
 allowBuilds:
   esbuild: true
+  lfa-ponyfill: false
   simple-git-hooks: true

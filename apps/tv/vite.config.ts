@@ -97,7 +97,10 @@ export default defineConfig(({ mode }) => {
         : [legacyApiGuard(), supportManifest(tvBuildId)]),
       devPanelRedirect(),
     ],
+    worker: { format: 'es' },
     define: {
+      // Both the WebView and module workers expose self on legacy Chromium.
+      ...(mode === 'test' ? {} : { globalThis: 'self' }),
       __DEMO__: JSON.stringify(isDemo),
       __TV_BUILD_ID__: JSON.stringify(tvBuildId),
     },
