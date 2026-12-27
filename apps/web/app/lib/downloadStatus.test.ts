@@ -25,7 +25,10 @@ describe('downloadViewOf', () => {
       state: 'stalled',
       progress: { downloaded: 0, wanted: 128 },
       seedObligation: { trackerErrorCode },
-    })).toMatchObject({ status, group: 'active' })
+    })).toMatchObject({
+      status,
+      group: status === 'trackerError' ? 'attention' : 'active',
+    })
   })
 
   it('просмотренное, которое раздаётся, — в группе «Раздаются»', () => {
