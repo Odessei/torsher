@@ -16,7 +16,11 @@ export interface SubtitlePlacement {
   spans: SubtitleSpan[]
 }
 
+// Original ASS is kept out of the plain JSON cue fallback.
+export const assSource = Symbol('assSource')
+
 export interface Cue {
+  [assSource]?: { header: string, event: string }
   /** Секунды от начала файла */
   start: number
   end: number
@@ -81,7 +85,9 @@ export function mergeCues(lists: Cue[][]) {
   const merged: Cue[] = []
 
   for (const cue of lists.flat()) {
-    const key = `${cue.start.toFixed(3)}|${cue.text}|${JSON.stringify(cue.placement ?? null)}`
+    const key
+      = cue[assSource]?.event
+        ?? `${cue.start.toFixed(3)}|${cue.text}|${JSON.stringify(cue.placement ?? null)}`
 
     if (seen.has(key))
       continue

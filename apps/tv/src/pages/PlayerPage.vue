@@ -63,6 +63,7 @@ import { guestSession } from '../lib/guestSession.ts'
 import type { SourceChoice } from '../components/SourcesScreen.vue'
 import PlayerEpisodes from '../components/player/PlayerEpisodes.vue'
 import PlayerSettings from '../components/player/PlayerSettings.vue'
+import AssOverlay from '../components/player/AssOverlay.vue'
 import PositionedSubtitles from '../components/player/PositionedSubtitles.vue'
 import PlayerTracks from '../components/player/PlayerTracks.vue'
 import PlayerUpNext from '../components/player/PlayerUpNext.vue'
@@ -496,6 +497,7 @@ if (room) {
     },
   )
 }
+const assReady = ref(false)
 const position = ref(0)
 const tracks = usePlayerTracks(playback, video, position, restartWith)
 const voiceNotice = ref('')
@@ -3724,15 +3726,28 @@ onBeforeUnmount(() => {
       @hide="addons.cancel"
     />
 
+    <AssOverlay
+      v-if="phase === 'playing' && tracks.assScript.value"
+      :script="tracks.assScript.value"
+      :seconds="tracks.assSeconds.value"
+      :width="playback?.media?.video?.width"
+      :height="playback?.media?.video?.height"
+      @ready="assReady = $event"
+    />
+
     <PositionedSubtitles
-      v-if="phase === 'playing' && tracks.positionedSubtitles.value.length"
+      v-if="
+        phase === 'playing'
+          && !assReady
+          && tracks.positionedSubtitles.value.length
+      "
       :cues="tracks.positionedSubtitles.value"
       :width="playback?.media?.video?.width"
       :height="playback?.media?.video?.height"
     />
 
     <p
-      v-if="phase === 'playing' && tracks.subtitleHtml.value"
+      v-if="phase === 'playing' && !assReady && tracks.subtitleHtml.value"
       class="player__subtitles"
       :class="[
         `player__subtitles--${playerSettings.subtitleSize}`,
@@ -3811,7 +3826,9 @@ onBeforeUnmount(() => {
         "
         @click="switchFullscreen"
       >
-        <AppIcon :name="fullscreen.active.value ? 'fullscreenExit' : 'fullscreen'" />
+        <AppIcon
+          :name="fullscreen.active.value ? 'fullscreenExit' : 'fullscreen'"
+        />
       </button>
     </div>
     <OptionsPanel

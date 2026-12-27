@@ -93,6 +93,7 @@ it('loads immediately after a seek and ignores a late response for the old windo
 it('renders positioned signs separately and applies the same offset and track lifecycle', async () => {
   const placement = { x: 0.25, y: 0.25, anchor: 7, spans: [{ text: 'Level' }] }
   getCues.mockResolvedValueOnce({
+    ass: '[Script Info]',
     cues: [cue, { ...cue, text: 'Level', placement }],
     done: true,
   })
@@ -102,11 +103,14 @@ it('renders positioned signs separately and applies the same offset and track li
     subtitles.show('session', 's3', 500)
     await Promise.resolve()
     expect(subtitles.html.value).toBe('Subtitle')
+    expect(subtitles.ass.value).toBe('[Script Info]')
+    expect(subtitles.effectiveSeconds.value).toBe(4.5)
     expect(subtitles.positioned.value).toEqual([placement])
     position.value = 6.5
     expect(subtitles.positioned.value).toEqual([])
     position.value = 5
     subtitles.show('session', 's2')
+    expect(subtitles.ass.value).toBeUndefined()
     await Promise.resolve()
     expect(subtitles.html.value).toBe('Subtitle')
     expect(subtitles.positioned.value).toEqual([])

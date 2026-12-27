@@ -1,5 +1,14 @@
 import type { Cue, SubtitlePlacement, SubtitleSpan } from './webvtt.ts'
 
+import { assSource } from './webvtt.ts'
+
+export function assWindow(cues: Cue[]) {
+  const header = cues[0]?.[assSource]?.header
+  if (!header || !cues.every(cue => cue[assSource]?.header === header))
+    return undefined
+  return [header, ...cues.map(cue => cue[assSource]!.event)].join('\n')
+}
+
 function timeOf(value = '') {
   const match = /^(\d+):(\d{2}):(\d{2}\.\d{1,3})$/.exec(value)
   return match ? Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]) : NaN
@@ -88,9 +97,14 @@ function placementOf(
 
 /** Read static ASS signs, alongside regular dialogue on the same track. */
 export function parseAss(text: string, complete = true): Cue[] {
-  const lines = text.replace(/\r\n?/g, '\n').split('\n')
+  const lines = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').split('\n')
   if (!complete && lines.at(-1) !== '')
     lines.pop()
+  const eventFormat = lines.findIndex(line => /^\[events\]/i.test(line))
+  const formatIndex = lines.findIndex((line, index) => index > eventFormat && /^format:/i.test(line))
+  const header = eventFormat >= 0 && formatIndex > eventFormat
+    ? lines.slice(0, formatIndex + 1).join('\n')
+    : ''
   let section = ''
   let format: string[] = []
   let width = 0
@@ -131,8 +145,13 @@ export function parseAss(text: string, complete = true): Cue[] {
     const raw = row.text ?? ''
     const tags = (raw.match(/\{[^}]*\}/g) ?? []).join('')
     // ASS drawings are vector paths, not words to display as captions.
-    if (/\\p[1-9]/i.test(tags) || !(end > start))
+    if (!(end > start))
       continue
+    const source = { header, event: line }
+    if (/\\p[1-9]/i.test(tags)) {
+      cues.push({ start, end, text: '', [assSource]: source })
+      continue
+    }
     const spans = spansOf(raw, height)
     const content = spans.map(span => span.hidden ? span.text.replace(/[^\n]/g, '') : span.text).join('').trim()
     if (!content)
@@ -142,8 +161,8 @@ export function parseAss(text: string, complete = true): Cue[] {
     const placement = placementOf(tags, style, width, height, spans)
     const italic = /^\{[^}]*\\i1[^}]*\}/i.test(raw) || Number(style.italic || 0) !== 0
     cues.push(placement
-      ? { start, end, text: content, placement }
-      : { start, end, text: italic ? `<i>${content}</i>` : content })
+      ? { start, end, text: content, placement, [assSource]: source }
+      : { start, end, [assSource]: source, text: italic ? `<i>${content}</i>` : content })
   }
   return cues
 }

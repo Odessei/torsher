@@ -124,6 +124,7 @@ import {
 } from '../middleware/auth.ts'
 import { deviceTypeOf, getDevice } from '../services/devices/index.ts'
 import { torrentStats } from '../services/engine/index.ts'
+import { assWindow } from '../services/media/ass.ts'
 import {
   createSession,
   cuesInWindow,
@@ -2102,8 +2103,14 @@ export const playbackRoutes: FastifyPluginAsyncZod = async (app) => {
       if (scoped)
         reply.header('Cache-Control', 'no-store')
 
+      const window = cuesInWindow(
+        result.cues,
+        from,
+        from + CUES_WINDOW_SECONDS,
+      )
       return {
-        cues: cuesInWindow(result.cues, from, from + CUES_WINDOW_SECONDS),
+        ass: assWindow(window),
+        cues: window.filter(cue => cue.text),
         done: result.done,
       }
     },

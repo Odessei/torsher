@@ -19,6 +19,7 @@ export function useSubtitles(
   video: Ref<HTMLVideoElement | undefined>,
   position: Ref<number>,
 ) {
+  const ass = shallowRef<string>()
   const cues = shallowRef<TimedCue[]>([])
   const offsetMs = shallowRef(0)
   let current:
@@ -47,9 +48,12 @@ export function useSubtitles(
     }
     return placements
   })
-  const html = computed(() => active.value.filter(cue => !cue.placement)
-    .map(cue => subtitleHtml(cue.text))
-    .join('<br>'))
+  const html = computed(() =>
+    active.value
+      .filter(cue => !cue.placement)
+      .map(cue => subtitleHtml(cue.text))
+      .join('<br>'),
+  )
 
   function loadWindow() {
     const target = current
@@ -68,9 +72,10 @@ export function useSubtitles(
         { from: String(Math.max(0, Math.floor(effectiveSeconds.value))) },
         { signal: request.signal },
       )
-      .then(({ cues: window }) => {
+      .then(({ cues: window, ass: script }) => {
         if (pending !== request || current !== target)
           return
+        ass.value = script
         const fresh = window.filter((cue) => {
           const key = `${cue.start}|${cue.end}|${cue.text}|${JSON.stringify(cue.placement ?? null)}`
           if (known.has(key))
@@ -101,6 +106,7 @@ export function useSubtitles(
     pending = undefined
     current?.video.removeEventListener('seeked', loadWindow)
     current = undefined
+    ass.value = undefined
     cues.value = []
     known.clear()
     offsetMs.value = 0
@@ -127,5 +133,5 @@ export function useSubtitles(
 
   onScopeDispose(hide)
 
-  return { show, hide, html, positioned, setOffset }
+  return { show, hide, html, positioned, setOffset, ass, effectiveSeconds }
 }

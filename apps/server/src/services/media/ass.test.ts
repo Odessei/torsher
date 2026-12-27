@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseAss } from './ass.ts'
+import { assWindow, parseAss } from './ass.ts'
 import { mergeCues } from './webvtt.ts'
 
 const header = `[Script Info]
@@ -40,13 +40,15 @@ describe('aSS playback cues', () => {
     expect(cues[2]?.placement).toBeUndefined()
   })
 
-  it('ignores drawings and incomplete events in a file still being extracted', () => {
+  it('keeps drawings only in the ASS script and drops incomplete events', () => {
     const cues = parseAss(header + [
       timed + String.raw`{\p1}m 0 0 l 100 100`,
       `${timed}Complete.`,
       `${timed}Still being written`,
     ].join('\n'), false)
-    expect(cues.map(cue => cue.text)).toEqual(['Complete.'])
+    expect(cues.map(cue => cue.text).filter(Boolean)).toEqual(['Complete.'])
+    expect(assWindow(cues)).toContain('\\p1')
+    expect(assWindow(cues)).not.toContain('Still being written')
   })
 
   it('keeps equal labels positioned over different parts of a frame', () => {
