@@ -31,6 +31,11 @@ class MainActivity : ComponentActivity() {
     private lateinit var shell: ComposeView
     private lateinit var player: NativePlayer
     private var showcase: Showcase? = null
+    private var nativePlaying = false
+    private val afr by lazy { AfrUpdates(this) {
+        showcase != null && !nativePlaying &&
+            window.attributes.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON == 0
+    } }
 
     // Ответ прежней проверки, которую отменили «Сменить адрес», игнорируется
     private var attempt = 0
@@ -55,6 +60,7 @@ class MainActivity : ComponentActivity() {
             surface,
             send = { showcase?.send(it) },
             onActiveChanged = { active ->
+                nativePlaying = active
                 surface.visibility = if (active) View.VISIBLE else View.GONE
                 // Поля вокруг кадра — чёрные, как фон плеера витрины
                 root.setBackgroundColor(if (active) Color.BLACK else Color.TRANSPARENT)
@@ -66,6 +72,7 @@ class MainActivity : ComponentActivity() {
             addView(shell, MATCH_PARENT, MATCH_PARENT)
         }
         setContentView(root)
+        afr.start()
         onBackPressedDispatcher.addCallback(this, back)
 
         val webView = WebViewCompat.getCurrentWebViewPackage(this)?.versionName
@@ -74,6 +81,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        afr.pause()
         super.onPause()
         player.pauseForBackground()
         showcase?.pause()
@@ -85,10 +93,12 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         showcase?.resume()
+        afr.resume()
         player.resumeToForeground()
     }
 
     override fun onDestroy() {
+        afr.close()
         closeShowcase()
         super.onDestroy()
     }

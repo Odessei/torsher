@@ -1,0 +1,122 @@
+name: Android TV AFR
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/tv-shell-android/**'
+      - .github/workflows/afr.yml
+  pull_request:
+    paths:
+      - 'apps/tv-shell-android/**'
+      - .github/workflows/afr.yml
+  workflow_dispatch:
+    inputs:
+      restore_sha:
+        description: Optional full SHA of an earlier AFR release on main to rebuild
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: afr-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      revision: ${{ steps.source.outputs.revision }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: source
+        env:
+          RESTORE: ${{ inputs.restore_sha }}
+        run: |
+          set -eu
+          if [ -n "$RESTORE" ]; then
+            [[ "$RESTORE" =~ ^[0-9a-f]{40}$ ]]
+            git merge-base --is-ancestor "$RESTORE" "$GITHUB_SHA"
+            git checkout --detach "$RESTORE"
+          fi
+          test -f apps/tv-shell-android/app/src/afr/AndroidManifest.xml
+          echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+        with:
+          packages: platforms;android-37.2 build-tools;36.0.0
+      - working-directory: apps/tv-shell-android
+        run: |
+          ./gradlew -PafrCode=$((1011010 + GITHUB_RUN_NUMBER)) testDebugUnitTest lintRelease assembleRelease
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: afr-unsigned-${{ github.run_attempt }}
+          path: apps/tv-shell-android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: build
+    if: github.repository == 'Odessei/torsher' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: afr-production
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_REPO: Odessei/torsher
+      CERT: 24d777a8e22032e0cac036a37f6d3bca035f35e1539c5ecfab15f911cfdfcb7b
+    steps:
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          name: afr-unsigned-${{ github.run_attempt }}
+          path: incoming
+      - name: Check identity and version before signing
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          test -x "$tools/apksigner"
+          file=incoming/app-release-unsigned.apk
+          test -f "$file" && test ! -L "$file"
+          test "$(stat -c%s "$file")" -lt 67108864
+          code=$((1011010 + GITHUB_RUN_NUMBER))
+          "$tools/aapt" dump badging "$file" > badging.txt
+          grep -Fq "package: name='app.torsher.androidtv.afr' versionCode='$code' " badging.txt
+          echo "CODE=$code" >> "$GITHUB_ENV"
+          echo "TOOLS=$tools" >> "$GITHUB_ENV"
+      - name: Sign only the checked APK
+        env:
+          STORE: ${{ secrets.AFR_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.AFR_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key="$RUNNER_TEMP/afr.p12"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$STORE" | base64 -d > "$key"
+          unset STORE
+          "$TOOLS/apksigner" sign --ks "$key" --ks-key-alias afr --ks-pass env:STORE_PASSWORD --out Torsher-AFR.apk incoming/app-release-unsigned.apk
+          unset STORE_PASSWORD
+          "$TOOLS/apksigner" verify --print-certs Torsher-AFR.apk > cert.txt
+          grep -Fxq "Signer #1 certificate SHA-256 digest: $CERT" cert.txt
+      - name: Publish a versioned APK without replacing the upstream latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVISION: ${{ needs.build.outputs.revision }}
+        run: |
+          set -euo pipefail
+          [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]]
+          sha256sum Torsher-AFR.apk > SHA256SUMS
+          gh release create "afr-$CODE" Torsher-AFR.apk SHA256SUMS --latest=false --target "$REVISION" \
+            --title "Torsher AFR $CODE" --notes "Android TV AFR build from $REVISION. Package app.torsher.androidtv.afr."
+          gh release download "afr-$CODE" --pattern Torsher-AFR.apk --dir verified
+          cmp Torsher-AFR.apk verified/Torsher-AFR.apk
