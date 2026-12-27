@@ -37,12 +37,14 @@ class NativePlayer(
     /** Поверхность под WebView; оболочка показывает её, пока плеер активен */
     val surface: SurfaceView,
     private val send: (String) -> Unit,
+    private val probe: ((String?) -> Unit) -> Unit,
     private val onActiveChanged: (Boolean) -> Unit,
 ) {
     private var player: ExoPlayer? = null
     private val cinema = CinemaMode(surface)
     private val state = PlayerState()
     private val ticker = Handler(Looper.getMainLooper())
+    private val monitor = PlaybackMonitor(context.applicationContext)
 
     // Метаданные отдаются один раз на поток, как loadedmetadata у <video>
     private var metadataSent = false
@@ -56,6 +58,7 @@ class NativePlayer(
         override fun run() {
             if (player?.isPlaying == true) state.events += "timeupdate"
             publish()
+            if (foreground) monitor.pulse(probe)
             ticker.postDelayed(this, TICK_MS)
         }
     }
@@ -83,6 +86,7 @@ class NativePlayer(
         val clock = if (command.hls) NativeHlsClock() else null
         val current = MediaLoad(clock)
         media = current
+        if (foreground) monitor.start { current.frame.get()?.positionMs }
         val exo = ExoPlayer.Builder(context).build()
         player = exo
         exo.setVideoSurfaceView(surface)
@@ -202,6 +206,7 @@ class NativePlayer(
     }
 
     private fun disposePlayer() {
+        monitor.stop()
         cinema.reset()
         val exo = player ?: return
         player = null
@@ -228,6 +233,7 @@ class NativePlayer(
 
     /** Свернули приложение: видео встаёт на паузу, витрина узнаёт об этом событием */
     fun pauseForBackground() {
+        monitor.stop()
         foreground = false
         cinema.reset()
         pause()
@@ -236,6 +242,8 @@ class NativePlayer(
 
     fun resumeToForeground() {
         foreground = true
+        val current = media
+        if (player != null) monitor.start { current.frame.get()?.positionMs }
         if (player != null) publish()
     }
 

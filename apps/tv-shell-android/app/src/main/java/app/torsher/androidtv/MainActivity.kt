@@ -59,6 +59,11 @@ class MainActivity : ComponentActivity() {
             this,
             surface,
             send = { showcase?.send(it) },
+            probe = { reply ->
+                showcase?.view?.evaluateJavascript(
+                    "document.querySelector('canvas.ass-overlay') !== null", reply,
+                ) ?: reply("null")
+            },
             onActiveChanged = { active ->
                 nativePlaying = active
                 surface.visibility = if (active) View.VISIBLE else View.GONE
