@@ -63,6 +63,7 @@ import { guestSession } from '../lib/guestSession.ts'
 import type { SourceChoice } from '../components/SourcesScreen.vue'
 import PlayerEpisodes from '../components/player/PlayerEpisodes.vue'
 import PlayerSettings from '../components/player/PlayerSettings.vue'
+import PositionedSubtitles from '../components/player/PositionedSubtitles.vue'
 import PlayerTracks from '../components/player/PlayerTracks.vue'
 import PlayerUpNext from '../components/player/PlayerUpNext.vue'
 import type {
@@ -3721,6 +3722,13 @@ onBeforeUnmount(() => {
     <AppToast
       :message="addons.failed.value ? t('addons.videoUnavailable') : ''"
       @hide="addons.cancel"
+    />
+
+    <PositionedSubtitles
+      v-if="phase === 'playing' && tracks.positionedSubtitles.value.length"
+      :cues="tracks.positionedSubtitles.value"
+      :width="playback?.media?.video?.width"
+      :height="playback?.media?.video?.height"
     />
 
     <p

@@ -10,6 +10,7 @@ import { setPriority } from 'node:os'
 import { join } from 'node:path'
 import { config } from '../../config.ts'
 import { EngineError } from '../engine/client.ts'
+import { parseAss } from './ass.ts'
 import {
   describePlan,
   encodeFilterGraph,
@@ -201,6 +202,7 @@ export interface HlsInput {
   audio: 'copy' | 'aac'
   /** Встроенные текстовые субтитры: пишутся тем же процессом в WebVTT */
   subtitleStreams: number[]
+  assSubtitleStreams?: ReadonlySet<number>
   starts: number[]
   duration: number
   /** Full normalized keyframe index, including points between segment boundaries. */
@@ -498,9 +500,11 @@ export class HlsTranscode {
   /** Реплики встроенной дорожки, собранные всеми запусками */
   async cues(stream: number): Promise<Cue[]> {
     const lists: Cue[][] = []
+    const ass = this.input.assSubtitleStreams?.has(stream)
+    const extension = ass ? 'ass' : 'vtt'
 
     for (let id = 1; id <= this.runs; id++) {
-      const path = join(this.dir, `sub-${stream}-${id}.vtt`)
+      const path = join(this.dir, `sub-${stream}-${id}.${extension}`)
 
       if (!existsSync(path))
         continue
@@ -508,7 +512,7 @@ export class HlsTranscode {
       const text = await readFile(path, 'utf8').catch(() => '')
       const finished = this.run?.id !== id || this.run.exited
 
-      lists.push(parseWebVtt(text, finished))
+      lists.push(ass ? parseAss(text, finished) : parseWebVtt(text, finished))
     }
 
     return mergeCues(lists)
@@ -1020,16 +1024,17 @@ export class HlsTranscode {
     args.push(join(this.dir, '%d.ts'))
 
     for (const stream of this.input.subtitleStreams) {
+      const ass = this.input.assSubtitleStreams?.has(stream)
       args.push(
         '-map',
         `0:${stream}`,
         '-c:s',
-        'webvtt',
+        ass ? 'copy' : 'webvtt',
         '-flush_packets',
         '1',
         '-f',
-        'webvtt',
-        join(this.dir, `sub-${stream}-${runId}.vtt`),
+        ass ? 'ass' : 'webvtt',
+        join(this.dir, `sub-${stream}-${runId}.${ass ? 'ass' : 'vtt'}`),
       )
     }
 

@@ -2,6 +2,7 @@ import type {
   AudioTrack,
   MediaAudioTrack,
   Playback,
+  SubtitleCues,
 } from '@torsher/api-client'
 import { ORIGINAL_LANGUAGES } from './catalogFilter.ts'
 
@@ -121,11 +122,7 @@ export function subtitleHtml(text: string) {
     .replace(/\n/g, '<br>')
 }
 
-export interface TimedCue {
-  start: number
-  end: number
-  text: string
-}
+export type TimedCue = SubtitleCues['cues'][number]
 
 /** Реплики, видимые в момент `time` (их бывает несколько одновременно) */
 export function activeCues(cues: TimedCue[], time: number) {

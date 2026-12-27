@@ -235,6 +235,7 @@ vi.mock('../composables/usePlayerTracks.ts', () => ({
     mocks.restart = restart
     return {
       audioTrack: activeAudioTrack,
+      positionedSubtitles: ref([]),
       selection: () =>
         mocks.selectedSubtitle ? { subtitle: mocks.selectedSubtitle } : {},
       refresh: vi.fn(),

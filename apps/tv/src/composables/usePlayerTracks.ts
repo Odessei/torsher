@@ -460,5 +460,6 @@ export function usePlayerTracks(
     audioTrack,
     /** Видимые сейчас реплики субтитров сервера, готовый HTML */
     subtitleHtml: subtitles.html,
+    positionedSubtitles: subtitles.positioned,
   }
 }

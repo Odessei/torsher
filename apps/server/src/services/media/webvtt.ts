@@ -1,8 +1,27 @@
+export interface SubtitleSpan {
+  text: string
+  hidden?: true
+  size?: number
+  color?: string
+}
+
+export interface SubtitlePlacement {
+  x: number
+  y: number
+  anchor: number
+  size?: number
+  color?: string
+  bold?: boolean
+  italic?: boolean
+  spans: SubtitleSpan[]
+}
+
 export interface Cue {
   /** Секунды от начала файла */
   start: number
   end: number
   text: string
+  placement?: SubtitlePlacement
 }
 
 const TIMING
@@ -62,7 +81,7 @@ export function mergeCues(lists: Cue[][]) {
   const merged: Cue[] = []
 
   for (const cue of lists.flat()) {
-    const key = `${cue.start.toFixed(3)}|${cue.text}`
+    const key = `${cue.start.toFixed(3)}|${cue.text}|${JSON.stringify(cue.placement ?? null)}`
 
     if (seen.has(key))
       continue
