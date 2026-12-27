@@ -1034,6 +1034,8 @@ export class HlsTranscode {
         '1',
         '-f',
         ass ? 'ass' : 'webvtt',
+        // Seeking skips earlier Matroska ASS read-order numbers.
+        ...(ass ? ['-ignore_readorder', '1'] : []),
         join(this.dir, `sub-${stream}-${runId}.${ass ? 'ass' : 'vtt'}`),
       )
     }
