@@ -40,6 +40,7 @@ class NativePlayer(
     private val onActiveChanged: (Boolean) -> Unit,
 ) {
     private var player: ExoPlayer? = null
+    private val cinema = CinemaMode(surface)
     private val state = PlayerState()
     private val ticker = Handler(Looper.getMainLooper())
 
@@ -85,8 +86,16 @@ class NativePlayer(
         val exo = ExoPlayer.Builder(context).build()
         player = exo
         exo.setVideoSurfaceView(surface)
+        val cadence = Cadence()
         exo.setVideoFrameMetadataListener { timestampUs, _, _, _ ->
             current.frame.set(NativeFrame(timestampUs / 1000, clock?.offsetSeconds()))
+            cadence.sample(timestampUs)?.let { rate ->
+                ticker.post {
+                    if (foreground && player === exo && exo.isPlaying && exo.playbackParameters.speed == 1f) {
+                        cinema.match(rate)
+                    }
+                }
+            }
         }
         exo.addListener(Listener())
         if (!wasActive) onActiveChanged(true)
@@ -161,6 +170,7 @@ class NativePlayer(
     }
 
     private fun rate(rate: Float) {
+        if (rate != 1f) cinema.reset()
         val exo = player ?: return
         exo.playbackParameters = PlaybackParameters(rate)
         state.rate = rate
@@ -192,6 +202,7 @@ class NativePlayer(
     }
 
     private fun disposePlayer() {
+        cinema.reset()
         val exo = player ?: return
         player = null
         ticker.removeCallbacks(tick)
@@ -218,6 +229,7 @@ class NativePlayer(
     /** Свернули приложение: видео встаёт на паузу, витрина узнаёт об этом событием */
     fun pauseForBackground() {
         foreground = false
+        cinema.reset()
         pause()
         if (player != null) publish()
     }
@@ -307,6 +319,7 @@ class NativePlayer(
                     if (exo.playWhenReady) state.events += "waiting"
                 }
                 Player.STATE_ENDED -> {
+                    cinema.reset()
                     // <video> в конце сначала встаёт на паузу, потом шлёт ended
                     exo.playWhenReady = false
                     state.paused = true
@@ -347,6 +360,7 @@ class NativePlayer(
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            cinema.reset()
             queuedSeek = null
             pendingSeek = null
             state.seeking = false
