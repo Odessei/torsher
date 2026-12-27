@@ -17,6 +17,11 @@ fun versionCodeOf(version: String): Int {
 
 // Подпись релиза — из окружения CI; без него релиз собирается неподписанным
 val releaseKeystore = System.getenv("ANDROID_KEYSTORE_PATH")
+val afrCode = providers.gradleProperty("afrCode").orNull?.toInt()
+if (afrCode != null) {
+    require(afrCode in 1011001..2100000000)
+    require(releaseKeystore == null) { "AFR is signed separately after the build" }
+}
 
 val defaultServer = providers.gradleProperty("torsherAndroidTvServer")
     .orElse(providers.environmentVariable("TORSHER_ANDROID_TV_DEFAULT_SERVER"))
@@ -46,6 +51,22 @@ android {
         versionName = productVersion
         versionCode = versionCodeOf(productVersion)
         buildConfigField("String", "DEFAULT_SERVER_ADDRESS", "\"$defaultServer\"")
+    }
+
+    if (afrCode != null) {
+        require(defaultServer.isEmpty()) { "Public AFR builds must not embed a private server" }
+        defaultConfig {
+            applicationId = "app.torsher.androidtv.afr"
+            versionCode = afrCode
+        }
+        sourceSets.getByName("main").kotlin.srcDir("src/afr/java")
+        for (variant in listOf("debug", "release")) {
+            sourceSets.getByName(variant).manifest.srcFile("src/afr/AndroidManifest.xml")
+            sourceSets.getByName(variant).res.srcDir("src/afr/res")
+        }
+        sourceSets.getByName("test").kotlin.srcDir("src/afrTest/java")
+    } else {
+        sourceSets.getByName("main").kotlin.srcDir("src/standard/java")
     }
 
     signingConfigs {
