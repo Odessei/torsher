@@ -83,7 +83,7 @@ The app remembers the address and opens the showcase. To change it later, use <U
 
 ## 5. Connect with a code
 
-The showcase shows a six-character code. Enter it in the panel under <Ui k="panel.nav.people panel.people.pairDevice" />. Details: [Connect a device](/docs/tv/connect).
+The showcase shows a QR code and a six-character code. Scan the QR code on your phone, or enter the code in the panel under <Ui k="panel.nav.people panel.people.pairDevice" />. Details: [Connect a device](/docs/tv/connect).
 
 On a guest server, the TV also displays a QR code. Open the invitation on your phone and tap **Scan QR from the TV**. Enter the six-character code manually if the camera is unavailable.
 

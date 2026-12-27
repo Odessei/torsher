@@ -3347,12 +3347,12 @@ export interface TitleWatchInput {
 
 export interface WatchErrorResponseInput {
   message: string;
-  kind: "no_sources" | "not_playable" | "candidate_gone" | "source_unavailable";
+  kind: "no_sources" | "not_playable" | "candidate_gone" | "source_unavailable" | "torrent_download_failed";
 }
 
 export interface TitleOpenConflictInput {
   message: string;
-  kind?: "source_conflict";
+  kind?: "source_conflict" | "torrent_session_conflict";
 }
 
 export interface OpenTitleInput {
@@ -4074,6 +4074,11 @@ export interface AddonCatalogRowsInput {
 
 export interface MessageResponseInput {
   message: string;
+}
+
+export interface ConflictResponseInput {
+  message: string;
+  kind?: string;
 }
 
 export interface TooManyAttemptsResponseInput {
@@ -15533,12 +15538,12 @@ export interface TitleWatch {
 
 export interface WatchErrorResponse {
   message: string;
-  kind: "no_sources" | "not_playable" | "candidate_gone" | "source_unavailable";
+  kind: "no_sources" | "not_playable" | "candidate_gone" | "source_unavailable" | "torrent_download_failed";
 }
 
 export interface TitleOpenConflict {
   message: string;
-  kind?: "source_conflict";
+  kind?: "source_conflict" | "torrent_session_conflict";
 }
 
 export interface OpenTitle {
@@ -16256,6 +16261,11 @@ export interface AddonCatalogRows {
 
 export interface MessageResponse {
   message: string;
+}
+
+export interface ConflictResponse {
+  message: string;
+  kind?: string;
 }
 
 export interface TooManyAttemptsResponse {
@@ -24823,6 +24833,7 @@ export type PutTitleVoiceError = MessageResponse;
 
 export type PostTitleWatchError =
   | MessageResponse
+  | ConflictResponse
   | WatchErrorResponse
   | EngineUnavailableResponse;
 
@@ -24846,6 +24857,7 @@ export type GetTitleDownloadError = MessageResponse;
 
 export type PostTitleDownloadError =
   | MessageResponse
+  | ConflictResponse
   | WatchErrorResponse
   | EngineUnavailableResponse
   | InsufficientStorageResponse;
@@ -25010,7 +25022,8 @@ export type DeleteAdminCollectionTitleError = MessageResponse;
 
 export type GetTorrentsError = MessageResponse;
 
-export type PostTorrentError = MessageResponse | EngineUnavailableResponse;
+export type PostTorrentError =
+  MessageResponse | ConflictResponse | EngineUnavailableResponse;
 
 export type PostTorrentUpdateError =
   MessageResponse | EngineUnavailableResponse;

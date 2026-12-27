@@ -56,6 +56,7 @@ export type WatchErrorKind
     | 'not_playable'
     | 'candidate_gone'
     | 'source_unavailable'
+    | 'torrent_download_failed'
 
 export class WatchError extends Error {
   readonly kind: WatchErrorKind
@@ -368,8 +369,12 @@ export async function openCandidate(
   catch (err) {
     if (err instanceof TorrentSessionConflictError)
       throw err
-    if (err instanceof SourceError)
-      throw new WatchError('source_unavailable', 'The source did not provide a torrent file')
+    if (err instanceof SourceError) {
+      throw new WatchError(
+        'torrent_download_failed',
+        'Could not download torrent file from indexer',
+      )
+    }
     if (isSkippable(err))
       throw new WatchError('not_playable', 'The release could not be added')
 
@@ -614,6 +619,12 @@ export async function watchTitle(
         return undefined
       if (request.candidateId && err instanceof TorrentSessionConflictError)
         throw err
+      if (request.candidateId && err instanceof SourceError) {
+        throw new WatchError(
+          'torrent_download_failed',
+          'Could not download torrent file from indexer',
+        )
+      }
       if (isSkippable(err)) {
         recordDecision('sources', 'source.attempt', operation, {
           ...facts,

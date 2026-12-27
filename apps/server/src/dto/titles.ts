@@ -253,6 +253,7 @@ export const watchErrorResponse = z
       'not_playable',
       'candidate_gone',
       'source_unavailable',
+      'torrent_download_failed',
     ]),
   })
   .meta({ id: 'watchErrorResponse' })
@@ -260,7 +261,7 @@ export const watchErrorResponse = z
 export const titleOpenConflict = z
   .object({
     message: z.string(),
-    kind: z.literal('source_conflict').optional(),
+    kind: z.enum(['source_conflict', 'torrent_session_conflict']).optional(),
   })
   .meta({ id: 'titleOpenConflict' })
 

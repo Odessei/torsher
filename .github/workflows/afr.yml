@@ -4,10 +4,12 @@ on:
     branches: [main]
     paths:
       - 'apps/tv-shell-android/**'
+      - apps/server/package.json
       - .github/workflows/afr.yml
   pull_request:
     paths:
       - 'apps/tv-shell-android/**'
+      - apps/server/package.json
       - .github/workflows/afr.yml
   workflow_dispatch:
     inputs:

@@ -5,6 +5,41 @@ import { canWrite } from '../setup/storage.ts'
 import { realPathOf } from '../storage/folders.ts'
 import { BackupError } from './errors.ts'
 
+export const PROTECTED_BACKUP_DIRS = [
+  '/bin',
+  '/boot',
+  '/dev',
+  '/etc',
+  '/lib',
+  '/lib64',
+  '/private/etc',
+  '/proc',
+  '/run',
+  '/sbin',
+  '/sys',
+  '/usr',
+] as const
+
+export function isProtectedBackupDir(path: string): boolean {
+  const target = resolve(path)
+
+  if (target === '/')
+    return true
+
+  return PROTECTED_BACKUP_DIRS.some(
+    dir => target === dir || target.startsWith(`${dir}/`),
+  )
+}
+
+export async function isProtectedBackupPath(path: string): Promise<boolean> {
+  const target = resolve(path)
+
+  if (isProtectedBackupDir(target))
+    return true
+
+  return isProtectedBackupDir(await realPathOf(target))
+}
+
 export interface BackupDir {
   path: string
   source: 'default' | 'panel'
@@ -26,12 +61,17 @@ export function backupDirOf(
  * место точки монтирования нельзя.
  */
 export async function ensureBackupDir(dir: BackupDir) {
+  const target = resolve(dir.path)
+
+  if (await isProtectedBackupPath(target))
+    throw new BackupError('dir_unavailable', { path: dir.path })
+
   try {
     // В копиях история и ключ секретов: каталог только для владельца
     if (dir.source === 'default')
-      await mkdir(dir.path, { recursive: true, mode: 0o700 })
+      await mkdir(target, { recursive: true, mode: 0o700 })
 
-    const info = await stat(dir.path)
+    const info = await stat(target)
 
     if (!info.isDirectory())
       throw new Error('not a directory')
@@ -44,7 +84,7 @@ export async function ensureBackupDir(dir: BackupDir) {
     )
   }
 
-  if (!(await canWrite(dir.path)))
+  if (!(await canWrite(target)))
     throw new BackupError('dir_unavailable', { path: dir.path })
 }
 
@@ -84,6 +124,9 @@ export async function backupDirProblem(
 
   const target = resolve(path)
 
+  if (isProtectedBackupDir(target))
+    return 'denied'
+
   if (storagePaths.some(item => overlaps(target, resolve(item))))
     return 'overlaps_storage'
 
@@ -95,10 +138,17 @@ export async function backupDirProblem(
   if (!info.isDirectory())
     return 'not_directory'
 
-  const canonical = await realPathOf(target)
-  const canonicalStorage = await Promise.all(storagePaths.map(realPathOf))
-  if (canonicalStorage.some(item => overlaps(canonical, item)))
+  const realTarget = await realPathOf(target)
+
+  if (isProtectedBackupDir(realTarget))
+    return 'denied'
+
+  const realStoragePaths = await Promise.all(
+    storagePaths.map(item => realPathOf(item)),
+  )
+
+  if (realStoragePaths.some(item => overlaps(realTarget, item)))
     return 'overlaps_storage'
 
-  return (await canWrite(canonical)) ? null : 'denied'
+  return (await canWrite(realTarget)) ? null : 'denied'
 }

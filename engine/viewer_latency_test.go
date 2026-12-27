@@ -21,7 +21,7 @@ func TestTrackerStatusDuringDurableWrite(t *testing.T) {
 	// Hold the writer lock for the entire read, as on a congested disk.
 	done := make(chan privateStatus, 1)
 	go func() {
-		seconds, code, ok := m.status(live, 2)
+		seconds, code, ok, _ := m.status(live, 2)
 		if !ok {
 			seconds = -1
 		}
@@ -36,7 +36,7 @@ func TestTrackerStatusDuringDurableWrite(t *testing.T) {
 		t.Fatal("reader waited for writer")
 	}
 	close(ack)
-	if seconds, _, accepted := m.status(live, 20); accepted || seconds != 20 {
+	if seconds, _, accepted, _ := m.status(live, 20); accepted || seconds != 20 {
 		t.Fatal("stale acknowledgement or regressed counter")
 	}
 	delete(m.active, live)

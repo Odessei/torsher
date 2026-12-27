@@ -413,25 +413,34 @@ export async function searchReleases(
   const { identity, aliases, season } = target
   const manual = target.query?.trim()
   const requestsFor = searchRequestsFor(target, options)
-  const requests = indexers.map(indexer => ({
+  // Очередь по раундам (round-robin): сначала первые запросы каждого
+  // индексатора, затем вторые и т. д., чтобы первые индексаторы не заняли
+  // бюджет параллелизма и дедлайна повторными запросами до опроса остальных
+  const queues = indexers.map(indexer => ({
     indexer,
-    params: requestsFor(indexer),
+    requests: requestsFor(indexer),
   }))
-  const rounds = Math.max(0, ...requests.map(({ params }) => params.length))
-  // Первый запрос каждого источника стоит раньше дополнительных вариантов.
-  const tasks = Array.from({ length: rounds }, (_, round) =>
-    requests.flatMap(({ indexer, params }) =>
-      params[round] ? [{ indexer, params: params[round] }] : [],
-    )).flat()
+  const maxRounds = queues.reduce(
+    (max, queue) => Math.max(max, queue.requests.length),
+    0,
+  )
+  const tasks: { indexer: SearchableIndexer, params: SearchParams }[] = []
+  for (let round = 0; round < maxRounds; round++) {
+    for (const { indexer, requests } of queues) {
+      const params = requests[round]
+      if (params)
+        tasks.push({ indexer, params })
+    }
+  }
   const states = new Map<string, IndexerState>()
   const hits: Hit[] = []
   const busy = new Set<string>()
   const deadline = { expired: false }
 
-  for (const { indexer, params } of requests) {
+  for (const { indexer, requests } of queues) {
     states.set(
       indexer.id,
-      params.length ? { ok: false } : { ok: false, error: 'unsupported' },
+      requests.length > 0 ? { ok: false } : { ok: false, error: 'unsupported' },
     )
   }
 
