@@ -8,6 +8,9 @@ import { getTorrent } from '../torrents/index.ts'
 import { titleAllowedCached } from './access.ts'
 
 const profileOfSession = new WeakMap<PlaybackSession, string>()
+export function playbackProfileOf(session: PlaybackSession) {
+  return profileOfSession.get(session)
+}
 export function bindSessionProfile(
   session: PlaybackSession,
   profileId: string,

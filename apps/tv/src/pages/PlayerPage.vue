@@ -102,6 +102,7 @@ import {
 import { usePlayback } from '../composables/usePlayback.ts'
 import { usePlayerTracks } from '../composables/usePlayerTracks.ts'
 import { usePlayerOsd } from '../composables/usePlayerOsd.ts'
+import { useTvOutput } from '../composables/useTvOutput.ts'
 import { usePlayerDisplay } from '../composables/usePlayerDisplay.ts'
 import { usePlayerFullscreen } from '../composables/usePlayerFullscreen.ts'
 import { usePlaybackSpeed } from '../composables/usePlaybackSpeed.ts'
@@ -651,6 +652,71 @@ const osd = usePlayerOsd({
     }),
   onSeek: seekTo,
 })
+
+const tvOutput = useTvOutput(
+  video,
+  webPlayer && !props.roomEntry,
+  (time, isPaused) => {
+    if (Number.isFinite(time) && time >= 0)
+      position.value = clampTime(time, knownDuration.value)
+    const pauseChanged = isPaused !== paused.value
+    paused.value = isPaused
+    if (pauseChanged || Math.abs(position.value - savedAt) >= SAVE_EVERY_S) {
+      savedAt = position.value
+      save(
+        isPaused ? 'pause' : 'checkpoint',
+        diagnosticContext,
+        undefined,
+        isPaused ? 'pause' : 'playback',
+      )
+    }
+  },
+)
+watch(tvOutput.casting, (current, previous) => {
+  if (!current && previous && !leaving && !restarting.value && video.value) {
+    video.value.currentTime = hls.mediaTime(position.value)
+    paused.value = true
+    osd.show()
+  }
+})
+const canCastSource = computed(
+  () =>
+    playback.value?.mode === 'hls'
+    || (playback.value?.media?.container === 'mp4'
+      && playback.value.streamUrl?.startsWith('/api/library/files/')),
+)
+const tvOutputLabel = computed(() => {
+  if (room || phase.value !== 'playing')
+    return undefined
+  if (tvOutput.casting.value)
+    return t('player.tvOutput.stop')
+  if (tvOutput.airPlay.value)
+    return t('player.tvOutput.airPlay')
+  return tvOutput.castAvailable.value && canCastSource.value
+    ? t('player.tvOutput.cast')
+    : undefined
+})
+watch(attachedSession, (session, previous) => {
+  if (previous && session !== previous)
+    tvOutput.stop()
+})
+
+async function sendToTv() {
+  const current = playback.value
+  if (!current || room)
+    return
+  displayNotice.value = ''
+  if (tvOutput.airPlay.value) {
+    tvOutput.pickAirPlay()
+    return
+  }
+  try {
+    await tvOutput.send(current.sessionId, position.value, paused.value)
+  }
+  catch {
+    displayNotice.value = t('player.tvOutput.unavailable')
+  }
+}
 
 const step = computed<StageStep>(() => {
   void now.value
@@ -1808,6 +1874,11 @@ function pauseFromControl() {
 }
 
 function toggle() {
+  if (tvOutput.casting.value) {
+    tvOutput.toggle()
+    osd.show()
+    return
+  }
   if (room) {
     if (room.needsGesture.value) {
       room.enablePlayback()
@@ -1870,6 +1941,10 @@ function seekTo(
     return
 
   const target = clampTime(seconds, knownDuration.value)
+  if (tvOutput.casting.value) {
+    tvOutput.seek(target)
+    return
+  }
   if (room) {
     void room.command('seek', target)
     return
@@ -2185,6 +2260,7 @@ async function begin(from: number) {
         current.streamUrl,
         from,
         current.hlsTimestampOffset,
+        !room && tvOutput.airPlay.value,
       )
     }
     catch (err) {
@@ -2812,6 +2888,12 @@ function showRoomPause() {
 }
 
 function onPause() {
+  if (tvOutput.casting.value) {
+    observationPlaying = false
+    observation?.suspend()
+    osd.show()
+    return
+  }
   if (room) {
     paused.value = true
     showRoomPause()
@@ -2857,7 +2939,7 @@ function onTimeUpdate() {
   const el = video.value
 
   // Teardown can queue media events on a detached video after the ref is cleared.
-  if (leaving || !el || player.viewingConflict?.value)
+  if (leaving || !el || player.viewingConflict?.value || tvOutput.casting.value)
     return
 
   // До метаданных `currentTime` нового потока — 0, а не позиция
@@ -3147,6 +3229,8 @@ function onRoomVisibility() {
 }
 
 function onVisibility() {
+  if (tvOutput.airPlaying.value || tvOutput.casting.value)
+    return
   if (room) {
     onRoomVisibility()
     return
@@ -3622,6 +3706,8 @@ onBeforeUnmount(() => {
         :show-settings="!room"
         :fullscreen-available="fullscreen.supported.value && !phonePlayer"
         :fullscreen="fullscreen.active.value"
+        :tv-output-label="tvOutputLabel"
+        :tv-output-busy="tvOutput.busy.value"
         :titled="
           !room
             && !!titleId
@@ -3643,6 +3729,7 @@ onBeforeUnmount(() => {
         @next="playNext('OSD_next')"
         @from-start="playFromStart"
         @fullscreen="switchFullscreen"
+        @tv-output="sendToTv"
       />
 
       <PlayerSkip

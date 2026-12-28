@@ -44,6 +44,7 @@ const catalogOperations = new Set([
   'getTitleDownload',
   'getTorrentStats',
   'postPlayback',
+  'postPlaybackCast',
   'getPlayback',
   'deletePlayback',
   'getViewingAttempt',

@@ -1718,6 +1718,63 @@ export const playbackRoutes: FastifyPluginAsyncZod = async (app) => {
     },
   )
 
+  app.post(
+    '/playback/:id/cast',
+    {
+      config: { guest: true },
+      onRequest: requireSameOrigin,
+      schema: {
+        operationId: 'postPlaybackCast',
+        tags: ['Playback'],
+        params: playbackParams,
+        response: {
+          200: z.object({ url: z.string(), contentType: z.string() }),
+          404: messageResponse,
+          409: messageResponse,
+          ...guardResponses,
+        },
+      },
+    },
+    async (request, reply) => {
+      const subject = streamSubjectOf(request)
+      const session = getSession(request.params.id, subject)
+      if (!session || !playbackSessionAccessible(session, request.profileId))
+        return reply.code(404).send({ message: 'Playback not found' })
+
+      const hls = session.decision.mode === 'hls' && !!session.hls
+      const mp4
+        = session.decision.mode === 'direct'
+          && session.library
+          && session.media?.container === 'mp4'
+      if (
+        session.status !== 'ready'
+        || session.library?.roomFile
+        || (!hls && !mp4)
+      ) {
+        return reply.code(409).send({ message: 'Cast format unavailable' })
+      }
+
+      const version
+        = request.guest?.version
+          ?? (request.userId ? sessionVersionOf(request.userId) : 0)
+      if (version === undefined)
+        return reply.code(404).send({ message: 'Playback not found' })
+      const token = encodeURIComponent(
+        signToken(subject, 'cast_stream', version, session.id),
+      )
+      reply.header('Cache-Control', 'no-store')
+      return hls
+        ? {
+            url: streamUrlOf(session, token, 'hls'),
+            contentType: 'application/vnd.apple.mpegurl',
+          }
+        : {
+            url: `/api/library/files/${session.library!.id}/stream?playback=${session.id}&token=${token}`,
+            contentType: 'video/mp4',
+          }
+    },
+  )
+
   app.get(
     '/playback/:id',
     {

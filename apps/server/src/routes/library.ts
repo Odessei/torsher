@@ -36,7 +36,7 @@ export const libraryRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get(
     '/files/:id/stream',
     {
-      config: { guest: true, roomStream: true },
+      config: { guest: true, roomStream: true, castStream: true },
       onRequest: [ipRateLimit(1200), requireStream],
       schema: {
         // Бинарный ответ: в OpenAPI и generated-клиенте роут не нужен
@@ -48,6 +48,8 @@ export const libraryRoutes: FastifyPluginAsyncZod = async (app) => {
     async (request, reply) => {
       const { id } = request.params
       const { playback } = request.query
+      if (request.castStreamId && request.castStreamId !== playback)
+        return reply.code(404).send({ message: 'File not found' })
       if (request.roomStreamId && request.roomStreamId !== playback)
         return reply.code(404).send({ message: 'File not found' })
       const { profileId } = request

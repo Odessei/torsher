@@ -611,6 +611,12 @@
     "screensaverAfter": "After {n} min"
   },
   "player": {
+    "tvOutput": {
+      "airPlay": "AirPlay",
+      "cast": "Cast to TV",
+      "stop": "Stop casting",
+      "unavailable": "Could not start playback on the TV."
+    },
     "stats": {
       "speed": "{value} Mbps",
       "downloadSpeed": "Server download: {speed}",

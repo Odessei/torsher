@@ -611,6 +611,12 @@
     "screensaverAfter": "Через {n} мин"
   },
   "player": {
+    "tvOutput": {
+      "airPlay": "AirPlay",
+      "cast": "На телевизор",
+      "stop": "Остановить трансляцию",
+      "unavailable": "Не удалось запустить видео на телевизоре."
+    },
     "stats": {
       "speed": "{value} Мбит/с",
       "downloadSpeed": "Загрузка сервером: {speed}",

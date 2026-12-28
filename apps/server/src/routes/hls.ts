@@ -57,11 +57,12 @@ export const hlsRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get(
     '/:id/main.m3u8',
     {
-      config: { guest: true, roomStream: true },
+      config: { guest: true, roomStream: true, castStream: true },
       schema: { hide: true, params: hlsParams, querystring: streamQuery },
     },
     async (request, reply) => {
-      const streamId = request.guestStreamId ?? request.roomStreamId
+      const streamId
+        = request.castStreamId ?? request.guestStreamId ?? request.roomStreamId
       if (streamId && streamId !== request.params.id)
         return reply.code(404).send({ message: 'Playback not found' })
       const session = getSession(request.params.id, streamSubjectOf(request))
@@ -97,7 +98,7 @@ export const hlsRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get(
     '/:id/:segment',
     {
-      config: { guest: true, roomStream: true },
+      config: { guest: true, roomStream: true, castStream: true },
       schema: {
         hide: true,
         params: hlsSegmentParams,
@@ -105,7 +106,8 @@ export const hlsRoutes: FastifyPluginAsyncZod = async (app) => {
       },
     },
     async (request, reply) => {
-      const streamId = request.guestStreamId ?? request.roomStreamId
+      const streamId
+        = request.castStreamId ?? request.guestStreamId ?? request.roomStreamId
       if (streamId && streamId !== request.params.id)
         return reply.code(404).send({ message: 'Playback not found' })
       const session = getSession(request.params.id, streamSubjectOf(request))

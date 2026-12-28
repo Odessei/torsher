@@ -62,10 +62,15 @@ export function useHls(onFatal: (kind: HlsFailure, detail?: string) => void) {
     url: string,
     start: number,
     timestampOffset?: number,
+    preferNative = false,
   ) {
     detach()
     const run = generation
     diagnosticState = 'loading'
+    if (preferNative && video.canPlayType(HLS_NATIVE) !== '') {
+      video.src = url
+      return true
+    }
 
     let module: typeof import('hls.js')
     try {

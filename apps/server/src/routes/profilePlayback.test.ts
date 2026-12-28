@@ -22,6 +22,10 @@ const mocks = vi.hoisted(() => ({
   playlist: vi.fn(),
   segment: vi.fn(),
 }))
+vi.mock('../services/media/sessions.ts', async original => ({
+  ...(await original<typeof import('../services/media/sessions.ts')>()),
+  getSession: mocks.get,
+}))
 vi.mock('../services/media/index.ts', async original => ({
   ...(await original<typeof import('../services/media/index.ts')>()),
   getSession: mocks.get,
@@ -75,6 +79,8 @@ beforeAll(async () => {
     library: null,
     fileIndex: 0,
     media: { duration: 120 },
+    decision: { mode: 'hls' },
+    status: 'ready',
     hls: { starts: [0], segmentCount: 1, segment: mocks.segment },
   } as unknown as PlaybackSession
   bindSessionProfile(session, profileId)
@@ -88,6 +94,35 @@ beforeAll(async () => {
   token = signToken('owner', 'stream', 0, profileId)
 })
 afterAll(() => app.close())
+
+it('gives the receiver only the selected playback and accepts credential-free requests', async () => {
+  const response = await app.inject({
+    method: 'POST',
+    url: '/api/playback/playback-1/cast',
+    cookies,
+  })
+  expect(response.statusCode).toBe(200)
+  const { url } = response.json()
+  const origin = 'https://www.gstatic.com'
+  const preflight = await app.inject({
+    method: 'OPTIONS',
+    url,
+    headers: { origin, 'access-control-request-method': 'GET' },
+  })
+  expect(preflight.statusCode).toBe(204)
+  expect(preflight.headers['access-control-allow-origin']).toBe('*')
+  const receiver = await app.inject({ url, headers: { origin } })
+  expect(receiver.statusCode).toBe(200)
+  expect(receiver.headers['access-control-allow-origin']).toBe('*')
+  expect(receiver.headers['access-control-allow-credentials']).toBeUndefined()
+  expect(
+    (
+      await app.inject({
+        url: url.replace('/playback-1/', '/another-playback/'),
+      })
+    ).statusCode,
+  ).toBe(404)
+})
 
 it('rechecks cached classification for HLS and denies session metadata/subtitles/progress after age changes', async () => {
   expect(

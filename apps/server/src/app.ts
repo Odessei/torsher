@@ -96,6 +96,25 @@ export function createApp(
     }
   })
 
+  app.addHook('onRequest', async (request, reply) => {
+    if (request.method !== 'OPTIONS')
+      return
+    const path = request.url.split('?')[0] ?? ''
+    const method = request.headers['access-control-request-method']
+    if (
+      (method === 'GET' || method === 'HEAD')
+      && /^\/api\/(?:hls\/[\w-]+\/(?:main\.m3u8|\d+\.ts)|library\/files\/[\w-]+\/stream)$/.test(
+        path,
+      )
+    ) {
+      return reply
+        .header('Access-Control-Allow-Origin', '*')
+        .header('Access-Control-Allow-Methods', 'GET, HEAD')
+        .header('Access-Control-Allow-Headers', 'Range')
+        .code(204)
+        .send()
+    }
+  })
   app.addHook('onRequest', guestBoundary)
 
   app.setValidatorCompiler(validatorCompiler)

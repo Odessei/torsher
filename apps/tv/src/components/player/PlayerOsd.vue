@@ -59,6 +59,8 @@ const props = withDefaults(defineProps<{
   showSettings?: boolean
   fullscreenAvailable?: boolean
   fullscreen?: boolean
+  tvOutputLabel?: string
+  tvOutputBusy?: boolean
 }>(), { showSettings: true })
 
 const emit = defineEmits<{
@@ -71,6 +73,7 @@ const emit = defineEmits<{
   skip: []
   room: []
   fullscreen: []
+  tvOutput: []
 }>()
 
 const { t, locale } = useI18n()
@@ -295,6 +298,15 @@ const peersText = computed(() => {
             :label="t('player.next')"
             class="osd__button"
             @click="emit('next')"
+          />
+          <ActionButton
+            v-if="tvOutputLabel"
+            v-focusable
+            icon="cast"
+            :label="tvOutputLabel"
+            :aria-disabled="tvOutputBusy || undefined"
+            class="osd__button"
+            @click="!tvOutputBusy && emit('tvOutput')"
           />
           <ActionButton
             v-if="roomLabel"

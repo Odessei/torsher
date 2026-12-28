@@ -37,6 +37,7 @@ export const TOKEN_TTL = {
   stream: 12 * 60 * 60,
   guest_stream: 6 * 60 * 60,
   room_stream: 8 * 60 * 60,
+  cast_stream: 6 * 60 * 60,
 } as const
 
 export type TokenPurpose = keyof typeof TOKEN_TTL

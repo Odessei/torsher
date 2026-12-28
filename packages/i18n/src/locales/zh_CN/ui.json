@@ -611,6 +611,12 @@
     "screensaverAfter": "{n} 分钟后"
   },
   "player": {
+    "tvOutput": {
+      "airPlay": "AirPlay",
+      "cast": "投放到电视",
+      "stop": "停止投放",
+      "unavailable": "无法在电视上播放视频。"
+    },
     "stats": {
       "speed": "{value} Mbps",
       "downloadSpeed": "服务器下载：{speed}",

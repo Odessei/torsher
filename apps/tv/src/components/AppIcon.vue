@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {
   CalendarDays,
+  Cast,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -27,6 +28,7 @@ export type IconName
     | 'chevronUp'
     | 'play'
     | 'watchTogether'
+    | 'cast'
     | 'pause'
     | 'fromStart'
     | 'recent'
@@ -77,6 +79,7 @@ const LUCIDE = {
   chevronRight: ChevronRight,
   chevronUp: ChevronUp,
   fullscreen: Maximize,
+  cast: Cast,
   rotate: RotateCw,
   fullscreenExit: Minimize,
   requests: Inbox,

@@ -1,5 +1,9 @@
 import { getSession } from '../services/media/sessions.ts'
 import {
+  playbackProfileOf,
+  sessionAccessible,
+} from '../services/profiles/playbackAccess.ts'
+import {
   logCrossSite,
   logDeviceTokenRejected,
   logSessionRejected,
@@ -49,6 +53,7 @@ declare module 'fastify' {
     firstRun?: boolean
     guestStreamId?: string
     roomStreamId?: string
+    castStreamId?: string
   }
 
   interface FastifyContextConfig {
@@ -57,6 +62,7 @@ declare module 'fastify' {
     /** Explicitly reviewed native guest route. */
     guest?: boolean
     roomStream?: boolean
+    castStream?: boolean
     /** Роут витрины открыт устройству без профиля: список и выбор профиля */
     allowNoProfile?: boolean
   }
@@ -399,6 +405,69 @@ export async function requireStream(
   reply: FastifyReply,
 ) {
   const { token } = request.query as { token?: string }
+
+  if (token && request.routeOptions.config.castStream) {
+    let verified: ReturnType<typeof verifyTokenFor> | undefined
+    try {
+      verified = verifyTokenFor(token, 'cast_stream')
+    }
+    catch {}
+    if (verified) {
+      const subject = verified.userId
+      const session
+        = verified.profileId && getSession(verified.profileId, subject)
+      const profileId = session && playbackProfileOf(session)
+      if (!session || !profileId || !sessionAccessible(session, profileId))
+        return unauthorized(reply)
+
+      if (subject.startsWith('guest:')) {
+        const guest = currentGuestSession(subject.slice('guest:'.length))
+        if (
+          !guest
+          || guest.kind === 'jellyfin'
+          || !isGuestRequest(request)
+          || guest.version !== verified.sessionVersion
+          || guest.profileId !== profileId
+          || !session.library
+        ) {
+          return unauthorized(reply)
+        }
+        request.guest = guest
+      }
+      else if (subject.startsWith(DEVICE_SUBJECT_PREFIX)) {
+        const device = getDevice(subject.slice(DEVICE_SUBJECT_PREFIX.length))
+        if (
+          !device
+          || device.purpose !== 'viewer'
+          || isGuestRequest(request)
+          || device.guestProfileId
+          || !asDevice(request, device)
+          || request.profileId !== profileId
+        ) {
+          return unauthorized(reply)
+        }
+        markStreaming(device.id)
+      }
+      else {
+        if (isGuestRequest(request) || !getHouseholdProfile(profileId))
+          return unauthorized(reply)
+        try {
+          verifySession(token, 'cast_stream')
+        }
+        catch {
+          return unauthorized(reply)
+        }
+        request.userId = subject
+      }
+      request.profileId = profileId
+      request.profileSelected = true
+      request.castStreamId = session.id
+      // Receivers fetch these session-scoped media URLs without cookies.
+      reply.removeHeader('Access-Control-Allow-Credentials')
+      reply.header('Access-Control-Allow-Origin', '*')
+      return
+    }
+  }
 
   if (token && request.routeOptions.config.guest) {
     let verified: ReturnType<typeof verifyTokenFor> | undefined
