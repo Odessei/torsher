@@ -612,6 +612,7 @@
   },
   "player": {
     "tvOutput": {
+      "noCaptions": "The TV could not show these subtitles. Try another track.",
       "airPlay": "AirPlay",
       "cast": "Cast to TV",
       "stop": "Stop casting",

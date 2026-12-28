@@ -103,7 +103,7 @@ export function createApp(
     const method = request.headers['access-control-request-method']
     if (
       (method === 'GET' || method === 'HEAD')
-      && /^\/api\/(?:hls\/[\w-]+\/(?:main\.m3u8|\d+\.ts)|library\/files\/[\w-]+\/stream)$/.test(
+      && /^\/api\/(?:hls\/[\w-]+\/(?:(?:main|tv)\.m3u8|\d+\.ts|text\/[\w-]+\/(?:track\.m3u8|(?:all|\d+)\.vtt))|library\/files\/[\w-]+\/stream)$/.test(
         path,
       )
     ) {

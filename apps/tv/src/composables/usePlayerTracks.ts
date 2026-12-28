@@ -448,6 +448,18 @@ export function usePlayerTracks(
     hasBurnIn,
     audioOptions,
     subtitleOptions,
+    tvCaptions: computed(() => {
+      const current = playback.value
+      const tracks = (media.value?.subtitles ?? []).filter(
+        t => !t.burnIn && (t.external || current?.mode === 'hls'),
+      )
+      return {
+        session: current?.sessionId,
+        direct: current?.mode === 'direct',
+        tracks,
+        selected: tracks.find(t => t.id === subtitle.value)?.id ?? null,
+      }
+    }),
     audioLabel,
     subtitlesLabel,
     selectAudio,
@@ -459,6 +471,7 @@ export function usePlayerTracks(
     caption,
     audioTrack,
     /** Видимые сейчас реплики субтитров сервера, готовый HTML */
+    suspendLocalCaptions: subtitles.suspendLocalCaptions,
     subtitleHtml: subtitles.html,
     positionedSubtitles: subtitles.positioned,
     assScript: subtitles.ass,

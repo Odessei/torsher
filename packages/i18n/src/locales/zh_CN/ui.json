@@ -612,6 +612,7 @@
   },
   "player": {
     "tvOutput": {
+      "noCaptions": "电视无法显示此字幕，请尝试其他字幕。",
       "airPlay": "AirPlay",
       "cast": "投放到电视",
       "stop": "停止投放",

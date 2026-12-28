@@ -497,6 +497,17 @@ export class HlsTranscode {
     return true
   }
 
+  // Subtitle prefetch must never seek, start a second encoder or evict video.
+  async waitForSubtitleWindow(index: number, signal: AbortSignal) {
+    const until = Date.now() + 4500
+    while (!this.stopped && !signal.aborted && Date.now() < until) {
+      if (this.ready.has(index))
+        return true
+      await delay(120)
+    }
+    return this.ready.has(index)
+  }
+
   /** Реплики встроенной дорожки, собранные всеми запусками */
   async cues(stream: number): Promise<Cue[]> {
     const lists: Cue[][] = []

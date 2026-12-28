@@ -119,3 +119,26 @@ it('renders positioned signs separately and applies the same offset and track li
     stop()
   }
 })
+
+it('suspends local polling during Cast and resumes at the new position', async () => {
+  getCues.mockResolvedValue({ cues: [cue], done: true })
+  const { position, subtitles, stop } = setup(0)
+  try {
+    subtitles.show('session', 'f0')
+    subtitles.suspendLocalCaptions(true)
+    position.value = 40
+    subtitles.show('session', 'f1')
+    await vi.advanceTimersByTimeAsync(15000)
+    expect(getCues).toHaveBeenCalledTimes(1)
+    subtitles.suspendLocalCaptions(false)
+    expect(getCues).toHaveBeenLastCalledWith(
+      'session',
+      'f1',
+      { from: '40' },
+      expect.anything(),
+    )
+  }
+  finally {
+    stop()
+  }
+})

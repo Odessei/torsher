@@ -55,7 +55,24 @@ export function useSubtitles(
       .join('<br>'),
   )
 
+  let suspended = false
+  function suspendLocalCaptions(value: boolean) {
+    if (suspended === value)
+      return
+    suspended = value
+    if (suspended) {
+      clearTimeout(timer)
+      pending?.abort()
+      pending = undefined
+    }
+    else {
+      loadWindow()
+    }
+  }
+
   function loadWindow() {
+    if (suspended)
+      return
     const target = current
     if (!target)
       return
@@ -133,5 +150,14 @@ export function useSubtitles(
 
   onScopeDispose(hide)
 
-  return { show, hide, html, positioned, setOffset, ass, effectiveSeconds }
+  return {
+    suspendLocalCaptions,
+    show,
+    hide,
+    html,
+    positioned,
+    setOffset,
+    ass,
+    effectiveSeconds,
+  }
 }

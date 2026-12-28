@@ -1,3 +1,11 @@
+import type { ReceiverTrack, TvCaption } from '../lib/tvCaptions.ts'
+import {
+  captionTag,
+  receiverSelection,
+  selectAirPlay,
+  tvManifest,
+  vttUrl,
+} from '../lib/tvCaptions.ts'
 import type { Ref } from 'vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
@@ -7,10 +15,20 @@ type AirPlayVideo = HTMLVideoElement & {
 }
 
 interface CastSession {
+  getMediaSession: () => {
+    media: { tracks?: ReceiverTrack[] }
+    activeTrackIds?: number[]
+    editTracksInfo: (
+      request: unknown,
+      success: () => void,
+      error: () => void,
+    ) => void
+  } | null
   loadMedia: (request: CastLoadRequest) => Promise<void>
 }
 
 interface CastLoadRequest {
+  activeTrackIds?: number[]
   currentTime: number
   autoplay: boolean
 }
@@ -51,7 +69,14 @@ interface CastWindow {
     cast?: {
       media: {
         DEFAULT_MEDIA_RECEIVER_APP_ID: string
-        MediaInfo: new (url: string, contentType: string) => unknown
+        MediaInfo: new (
+          url: string,
+          contentType: string,
+        ) => { tracks?: ReceiverTrack[] }
+        Track: new (id: number, type: string) => ReceiverTrack
+        TrackType: { TEXT: string }
+        TextTrackType: { SUBTITLES: string }
+        EditTracksInfoRequest: new (ids: number[]) => unknown
         LoadRequest: new (media: unknown) => CastLoadRequest
       }
     }
@@ -96,9 +121,40 @@ function loadCast(): Promise<CastWindow> {
   return sdk
 }
 
+export async function receiverSource(sessionId: string) {
+  const controller = new AbortController()
+  const timer = window.setTimeout(() => controller.abort(), 5000)
+  try {
+    const response = await fetch(
+      `/api/playback/${encodeURIComponent(sessionId)}/cast`,
+      { method: 'POST', signal: controller.signal },
+    )
+    if (!response.ok)
+      throw new Error('Cast stream unavailable')
+    const output = (await response.json()) as {
+      url: string
+      contentType: string
+    }
+    const url = new URL(output.url, location.origin)
+    if (url.origin !== location.origin)
+      throw new Error('Unexpected Cast stream origin')
+    return { url, contentType: output.contentType }
+  }
+  finally {
+    window.clearTimeout(timer)
+  }
+}
+
 export function useTvOutput(
   video: Ref<HTMLVideoElement | undefined>,
   enabled: boolean,
+  captions: Ref<{
+    session?: string
+    direct: boolean
+    tracks: TvCaption[]
+    selected: string | null
+  }>,
+  onCaptionError: () => void,
   onRemoteState: (position: number, paused: boolean) => void,
 ) {
   const castAvailable = ref(false)
@@ -117,6 +173,7 @@ export function useTvOutput(
   let controller: RemoteController | undefined
   let disposed = false
   let generation = 0
+  let change = 0
   let activeMedia: string | undefined
 
   function discovery() {
@@ -136,6 +193,7 @@ export function useTvOutput(
   }
 
   function stop() {
+    change++
     generation++
     if (activeMedia)
       context?.endCurrentSession(true)
@@ -195,6 +253,102 @@ export function useTvOutput(
     )
   })
 
+  async function updateCaptions() {
+    const run = ++change
+    const media = host?.chrome?.cast?.media
+    if (!media || !casting.value || !activeMedia)
+      return
+    const id = captions.value.selected
+    // HLS tracks can appear after loadMedia has resolved.
+    for (let i = 0; i < 9; i++) {
+      if (run !== change || !casting.value || disposed)
+        return
+      const result = context?.getCurrentSession()?.getMediaSession()
+      const tracks = result?.media.tracks ?? []
+      const active = result?.activeTrackIds ?? []
+      const next = receiverSelection(tracks, active, id)
+      if (result && next && tracks.some(track => track.type === 'TEXT')) {
+        if (
+          next.length === active.length
+          && next.every(n => active.includes(n))
+        ) {
+          return
+        }
+        try {
+          await new Promise<void>((resolve, reject) =>
+            result.editTracksInfo(
+              new media.EditTracksInfoRequest(next),
+              resolve,
+              reject,
+            ),
+          )
+        }
+        catch {
+          if (run === change)
+            onCaptionError()
+        }
+        return
+      }
+      if (!id && !captions.value.tracks.length)
+        return
+      await new Promise(resolve => setTimeout(resolve, 350))
+    }
+    if (run === change && id)
+      onCaptionError()
+  }
+  watch(
+    () => captions.value.selected,
+    () => {
+      if (casting.value)
+        void updateCaptions()
+    },
+  )
+
+  watch(
+    [video, airPlaying, captions],
+    ([el, wireless, state], _, cleanup) => {
+      if (!enabled || !airPlay.value || !el?.textTracks || !state.session)
+        return
+      const id = wireless ? state.selected : null
+      let sidecar: HTMLTrackElement | undefined
+      if (id && state.direct && el.src) {
+        const track = state.tracks.find(t => t.id === id)
+        sidecar = document.createElement('track')
+        sidecar.kind = 'subtitles'
+        sidecar.label = captionTag(id)
+        sidecar.srclang = track?.language || 'und'
+        sidecar.src = vttUrl(
+          new URL(el.src, location.origin),
+          state.session,
+          id,
+        )
+        sidecar.onerror = onCaptionError
+        el.append(sidecar)
+      }
+      const apply = () => selectAirPlay(el.textTracks, id)
+      el.textTracks.addEventListener('addtrack', apply)
+      el.addEventListener('loadedmetadata', apply)
+      apply()
+      const timer
+        = id
+          && window.setTimeout(() => {
+            if (!selectAirPlay(el.textTracks, id))
+              onCaptionError()
+          }, 3000)
+      cleanup(() => {
+        if (timer)
+          window.clearTimeout(timer)
+        el.textTracks.removeEventListener('addtrack', apply)
+        el.removeEventListener('loadedmetadata', apply)
+        if (sidecar) {
+          sidecar.onerror = null
+          sidecar.remove()
+        }
+      })
+    },
+    { flush: 'post' },
+  )
+
   async function send(sessionId: string, position: number, paused: boolean) {
     const media = host?.chrome?.cast?.media
     if (!context || !media || busy.value)
@@ -217,27 +371,39 @@ export function useTvOutput(
           throw err
         }
       }
-      const response = await fetch(
-        `/api/playback/${encodeURIComponent(sessionId)}/cast`,
-        { method: 'POST' },
-      )
-      if (!response.ok)
-        throw new Error('Cast stream unavailable')
-      const output = (await response.json()) as {
-        url: string
-        contentType: string
-      }
+      const { url, contentType } = await receiverSource(sessionId)
       if (disposed || run !== generation)
         return
       const session = context.getCurrentSession()
       if (!session)
         throw new Error('Cast session unavailable')
-      const url = new URL(output.url, location.origin)
-      if (url.origin !== location.origin)
-        throw new Error('Unexpected Cast stream origin')
-      const request = new media.LoadRequest(
-        new media.MediaInfo(url.href, output.contentType),
+      const state = captions.value
+      const hls = contentType === 'application/vnd.apple.mpegurl'
+      const info = new media.MediaInfo(
+        hls && state.tracks.length
+          ? tvManifest(url.href, state.selected)
+          : url.href,
+        contentType,
       )
+      if (!hls && state.tracks.length) {
+        info.tracks = state.tracks.map((item, i) => {
+          const track = new media.Track(i + 1, media.TrackType.TEXT)
+          track.trackContentId = vttUrl(url, sessionId, item.id)
+          track.trackContentType = 'text/vtt'
+          track.subtype = media.TextTrackType.SUBTITLES
+          track.name = `${item.title || item.language || ''} ${captionTag(item.id)}`
+          track.language = item.language || 'und'
+          return track
+        })
+      }
+      const request = new media.LoadRequest(info)
+      if (info.tracks && !hls) {
+        request.activeTrackIds = receiverSelection(
+          info.tracks,
+          [],
+          state.selected,
+        )
+      }
       request.currentTime = Math.max(0, position)
       request.autoplay = !paused
       await session.loadMedia(request)
@@ -247,6 +413,7 @@ export function useTvOutput(
       }
       activeMedia = sessionId
       casting.value = true
+      void updateCaptions()
       video.value?.pause()
     }
     finally {

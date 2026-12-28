@@ -82,6 +82,10 @@ it('labels a searched subtitle using the regional provider language', () => {
       burnIn: false,
       downloaded: true,
     })
+    tracks.selectSubtitles('found')
+    expect(tracks.tvCaptions.value.selected).toBe('found')
+    tracks.selectSubtitles('off')
+    expect(tracks.tvCaptions.value.selected).toBeNull()
     expect(
       tracks.subtitleOptions.value.find(track => track.id === 'found')?.label,
     ).toBe('subtitleLanguages.pt-br')

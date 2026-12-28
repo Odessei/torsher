@@ -75,6 +75,8 @@ const GUEST_VIEWER = new Set([
   'GET /api/catalog/trending',
   'GET /api/catalog/backdrops',
   'GET /api/hls/:id/main.m3u8',
+  'GET /api/hls/:id/tv.m3u8',
+  'GET /api/hls/:id/text/:trackId/:part',
   'GET /api/hls/:id/:segment',
   'GET /api/home',
   'GET /api/home/continue',
@@ -202,6 +204,8 @@ const VIEWER = new Set([
   'DELETE /api/playback/:id/subtitles/:trackId',
   'PUT /api/playback/:id/subtitles/:trackId/offset',
   'GET /api/hls/:id/main.m3u8',
+  'GET /api/hls/:id/tv.m3u8',
+  'GET /api/hls/:id/text/:trackId/:part',
   'GET /api/hls/:id/:segment',
   'PUT /api/watch-state',
   'GET /api/stream/:torrentId/:fileIndex',
@@ -224,6 +228,8 @@ const STREAM = [
   'GET /api/stream/addon/:id',
   'GET /api/library/files/:id/stream',
   'GET /api/hls/:id/main.m3u8',
+  'GET /api/hls/:id/tv.m3u8',
+  'GET /api/hls/:id/text/:trackId/:part',
   'GET /api/hls/:id/:segment',
 ]
 
@@ -338,7 +344,13 @@ describe('доступ к маршрутам API', () => {
   it('списки ссылаются только на существующие маршруты', () => {
     const known = new Set(routes.map(keyOf))
 
-    for (const key of [...PUBLIC, ...VIEWER, ...GUEST_ONLY, ...GUEST_VIEWER, ...LEGACY_GUEST_ONLY])
+    for (const key of [
+      ...PUBLIC,
+      ...VIEWER,
+      ...GUEST_ONLY,
+      ...GUEST_VIEWER,
+      ...LEGACY_GUEST_ONLY,
+    ])
       expect(known.has(key), key).toBe(true)
   })
 

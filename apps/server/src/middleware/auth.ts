@@ -439,8 +439,7 @@ export async function requireStream(
         if (
           !device
           || device.purpose !== 'viewer'
-          || isGuestRequest(request)
-          || device.guestProfileId
+          || !!device.guestProfileId !== isGuestRequest(request)
           || !asDevice(request, device)
           || request.profileId !== profileId
         ) {

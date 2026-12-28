@@ -1,4 +1,5 @@
 import type { PlaybackSession } from '../services/media/index.ts'
+import * as folders from '../services/library/folders.ts'
 import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { createApp } from '../app.ts'
@@ -122,6 +123,201 @@ it('gives the receiver only the selected playback and accepts credential-free re
       })
     ).statusCode,
   ).toBe(404)
+})
+
+it('serves timed Cast captions without cookies and blocks cross-session, revoked and invalid tracks', async () => {
+  const previous = { ...session }
+  const { buildPlaylist } = await import('../services/media/hls.ts')
+  try {
+    Object.assign(session, {
+      media: {
+        duration: 120,
+        subtitles: [
+          { index: 3, text: true, language: 'rus', title: 'Russian' },
+        ],
+      },
+      external: [],
+      downloadedSubtitles: [],
+      subtitleKeys: new Map(),
+      hls: {
+        starts: [0, 60],
+        duration: 120,
+        segmentCount: 2,
+        waitForSubtitleWindow: vi.fn(async () => true),
+      },
+    })
+    mocks.playlist.mockImplementation(buildPlaylist)
+    mocks.cues.mockResolvedValue({
+      cues: [
+        { start: 1, end: 2, text: 'Before' },
+        { start: 61, end: 62, text: 'After' },
+      ],
+      done: false,
+    })
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/playback/playback-1/cast',
+      cookies,
+    })
+    const { url } = response.json()
+    const origin = 'https://www.gstatic.com'
+    const master = new URL(url.replace('main.m3u8', 'tv.m3u8'), origin)
+    const get = (target: URL) =>
+      app.inject({ url: target.pathname + target.search, headers: { origin } })
+    const list = await get(master)
+    expect(list.statusCode).toBe(200)
+    const playlist = new URL(list.body.match(/URI="([^"]+)"/)![1]!, master)
+    const segments = await get(playlist)
+    expect(segments.statusCode).toBe(200)
+    const target = new URL(
+      segments.body.split('\n').find(s => s.startsWith('1.vtt'))!,
+      playlist,
+    )
+    const captions = await get(target)
+    expect(captions.statusCode).toBe(200)
+    expect(captions.headers['content-type']).toContain('text/vtt')
+    expect(captions.headers['access-control-allow-origin']).toBe('*')
+    expect(captions.body).toContain('After')
+    expect(captions.body).not.toContain('Before')
+    expect(mocks.cues).toHaveBeenCalledWith(session, 's3', 60)
+    for (const [before, after] of [
+      ['s3', 's99'],
+      ['1.vtt', '2.vtt'],
+      ['playback-1', 'other'],
+      ['1.vtt', 'all.vtt'],
+    ] as const) {
+      expect(
+        (await get(new URL(target.href.replace(before, after)))).statusCode,
+      ).toBe(404)
+    }
+    expect((await app.inject({ url: target.pathname })).statusCode).toBe(401)
+    updateProfile(profileId, { ageLimit: 6 })
+    expect((await get(target)).statusCode).not.toBe(200)
+    expect(mocks.cues).toHaveBeenCalledTimes(1)
+  }
+  finally {
+    Object.assign(session, previous)
+    updateProfile(profileId, { ageLimit: 12 })
+    mocks.cues.mockReset()
+    mocks.playlist.mockReturnValue('#EXTM3U')
+  }
+})
+
+it('exposes complete sidecar text only on a ready direct stream', async () => {
+  const previous = { ...session }
+  try {
+    Object.assign(session, {
+      media: { duration: 120, subtitles: [], container: 'mp4' },
+      external: [{ fileIndex: 4, language: 'ukr', title: null }],
+      downloadedSubtitles: [],
+      subtitleKeys: new Map(),
+      hls: null,
+      decision: { mode: 'direct' },
+    })
+    mocks.cues.mockResolvedValue({
+      cues: [
+        { start: 1, end: 2, text: 'One' },
+        { start: 61, end: 62, text: 'Two' },
+      ],
+      done: true,
+    })
+    const path = '/api/hls/playback-1/text/f4/'
+    const query = `?token=${token}`
+    const response = await app.inject({ url: `${path}all.vtt${query}` })
+    expect(response.statusCode).toBe(200)
+    expect(response.body).toContain('One')
+    expect(response.body).toContain('Two')
+    expect(response.body).not.toContain('X-TIMESTAMP-MAP')
+    expect((await app.inject({ url: `${path}0.vtt${query}` })).statusCode).toBe(
+      404,
+    )
+  }
+  finally {
+    Object.assign(session, previous)
+    mocks.cues.mockReset()
+  }
+})
+
+it('allows an invited browser to hand off text on its own guest host only', async () => {
+  const host = 'guest.example.test'
+  vi.stubEnv('TORSHER_GUEST_HOST', host)
+  const headers = { host, origin: `https://${host}` }
+  const previous = { ...session }
+  const allow = vi
+    .spyOn(folders, 'playableMediaFile')
+    .mockReturnValue(
+      {} as NonNullable<ReturnType<typeof folders.playableMediaFile>>,
+    )
+  try {
+    const issued = await app.inject({
+      method: 'POST',
+      url: '/api/guest/invites',
+      cookies,
+      payload: { name: 'Test browser', profileId },
+    })
+    expect(issued.statusCode).toBe(201)
+    const invite = new URLSearchParams(
+      new URL(issued.json().url).hash.slice(1),
+    ).get('token')
+    const claim = await app.inject({
+      method: 'POST',
+      url: '/api/guest/claim',
+      headers,
+      payload: { token: invite, browser: true },
+    })
+    expect(claim.statusCode).toBe(204)
+    const guest = Object.fromEntries(
+      claim.cookies.map(cookie => [cookie.name, cookie.value]),
+    )
+    Object.assign(session, {
+      library: { id: 'media-id' },
+      torrent: null,
+      external: [{ fileIndex: 3, language: 'eng', title: null }],
+      media: { duration: 120, subtitles: [] },
+      downloadedSubtitles: [],
+      subtitleKeys: new Map(),
+    })
+    mocks.cues.mockResolvedValue({
+      cues: [{ start: 0, end: 1, text: 'Guest' }],
+      done: true,
+    })
+    const start = await app.inject({
+      method: 'POST',
+      url: '/api/playback/playback-1/cast',
+      headers,
+      cookies: guest,
+    })
+    expect(start.statusCode).toBe(200)
+    expect(
+      (await app.inject({ url: start.json().url, headers: { host } }))
+        .statusCode,
+    ).toBe(200)
+    const url = start.json().url.replace('main.m3u8', 'text/f3/0.vtt')
+    const receiver = { host, origin: 'https://www.gstatic.com' }
+    expect(
+      (
+        await app.inject({
+          method: 'OPTIONS',
+          url,
+          headers: { ...receiver, 'access-control-request-method': 'GET' },
+        })
+      ).statusCode,
+    ).toBe(204)
+    const sub = await app.inject({ url, headers: receiver })
+    expect(sub.statusCode).toBe(200)
+    expect(sub.body).toContain('Guest')
+    expect((await app.inject({ url })).statusCode).toBe(401)
+    allow.mockReturnValue(undefined)
+    expect((await app.inject({ url, headers: receiver })).statusCode).not.toBe(
+      200,
+    )
+  }
+  finally {
+    Object.assign(session, previous)
+    allow.mockRestore()
+    mocks.cues.mockReset()
+    vi.unstubAllEnvs()
+  }
 })
 
 it('rechecks cached classification for HLS and denies session metadata/subtitles/progress after age changes', async () => {

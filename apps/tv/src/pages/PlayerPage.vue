@@ -102,7 +102,8 @@ import {
 import { usePlayback } from '../composables/usePlayback.ts'
 import { usePlayerTracks } from '../composables/usePlayerTracks.ts'
 import { usePlayerOsd } from '../composables/usePlayerOsd.ts'
-import { useTvOutput } from '../composables/useTvOutput.ts'
+import { tvManifest } from '../lib/tvCaptions.ts'
+import { receiverSource, useTvOutput } from '../composables/useTvOutput.ts'
 import { usePlayerDisplay } from '../composables/usePlayerDisplay.ts'
 import { usePlayerFullscreen } from '../composables/usePlayerFullscreen.ts'
 import { usePlaybackSpeed } from '../composables/usePlaybackSpeed.ts'
@@ -656,6 +657,10 @@ const osd = usePlayerOsd({
 const tvOutput = useTvOutput(
   video,
   webPlayer && !props.roomEntry,
+  tracks.tvCaptions,
+  () => {
+    displayNotice.value = t('player.tvOutput.noCaptions')
+  },
   (time, isPaused) => {
     if (Number.isFinite(time) && time >= 0)
       position.value = clampTime(time, knownDuration.value)
@@ -672,6 +677,10 @@ const tvOutput = useTvOutput(
     }
   },
 )
+const localCaptions = computed(
+  () => !tvOutput.casting.value && !tvOutput.airPlaying.value,
+)
+watch(localCaptions, local => tracks.suspendLocalCaptions(!local))
 watch(tvOutput.casting, (current, previous) => {
   if (!current && previous && !leaving && !restarting.value && video.value) {
     video.value.currentTime = hls.mediaTime(position.value)
@@ -685,12 +694,13 @@ const canCastSource = computed(
     || (playback.value?.media?.container === 'mp4'
       && playback.value.streamUrl?.startsWith('/api/library/files/')),
 )
+const airPlaySource = ref(false)
 const tvOutputLabel = computed(() => {
   if (room || phase.value !== 'playing')
     return undefined
   if (tvOutput.casting.value)
     return t('player.tvOutput.stop')
-  if (tvOutput.airPlay.value)
+  if (tvOutput.airPlay.value && airPlaySource.value)
     return t('player.tvOutput.airPlay')
   return tvOutput.castAvailable.value && canCastSource.value
     ? t('player.tvOutput.cast')
@@ -1073,7 +1083,9 @@ watch(
 function skipCurrent() {
   const segment = currentSkip(
     playback.value?.skipSegments,
-    video.value ? hls.sourceTime(video.value.currentTime) : position.value,
+    video.value && !tvOutput.casting.value
+      ? hls.sourceTime(video.value.currentTime)
+      : position.value,
     knownDuration.value,
   )
   if (!segment || !showsSkip.value || segment.id !== activeSkip.value?.id)
@@ -2251,16 +2263,40 @@ async function begin(from: number) {
   position.value = from
   bufferingSince.value = Date.now()
 
+  // Only expose a playback-scoped URL to the wireless receiver.
+  let source = current.streamUrl
+  airPlaySource.value = false
+  if (!room && tvOutput.airPlay.value) {
+    el.disableRemotePlayback = true
+    if (canCastSource.value) {
+      try {
+        const output = await receiverSource(current.sessionId)
+        if (run !== launch || leaving || restarting.value)
+          return
+        source = output.url.href
+        airPlaySource.value = true
+        el.disableRemotePlayback = false
+      }
+      catch {
+        if (run !== launch || leaving || restarting.value)
+          return
+        // Local playback remains available if the receiver URL cannot be issued.
+      }
+    }
+  }
+
   // Нативный плеер оболочки сам играет HLS: hls.js ему не нужен
   if (current.mode === 'hls' && !hasNativePlayer) {
     let attached: boolean
     try {
       attached = await hls.attach(
         el,
-        current.streamUrl,
+        airPlaySource.value && tracks.tvCaptions.value.tracks.length
+          ? tvManifest(source)
+          : source,
         from,
         current.hlsTimestampOffset,
-        !room && tvOutput.airPlay.value,
+        airPlaySource.value,
       )
     }
     catch (err) {
@@ -2285,11 +2321,11 @@ async function begin(from: number) {
     if (hasWatchTogetherBridge && current.mode === 'hls')
       hls.attachNative(current.hlsTimestampOffset, () => nativeClockOffset(el))
     else hls.detach()
-    setNativeVideoSource(el, current.streamUrl, current.mode === 'hls')
+    setNativeVideoSource(el, source, current.mode === 'hls')
   }
   else {
     hls.detach()
-    el.src = current.streamUrl
+    el.src = source
   }
   attachedSession.value = current.sessionId
   room?.mediaChanged()
@@ -2503,6 +2539,7 @@ function watchProgress() {
   const at = Date.now()
   const active
     = !!el
+      && !tvOutput.casting.value
       && !qualityChoice.value
       && player.status.value === 'ready'
       && (phase.value === 'buffering' || phase.value === 'playing')
@@ -3814,7 +3851,7 @@ onBeforeUnmount(() => {
     />
 
     <AssOverlay
-      v-if="phase === 'playing' && tracks.assScript.value"
+      v-if="phase === 'playing' && localCaptions && tracks.assScript.value"
       :script="tracks.assScript.value"
       :seconds="tracks.assSeconds.value"
       :width="playback?.media?.video?.width"
@@ -3825,6 +3862,7 @@ onBeforeUnmount(() => {
     <PositionedSubtitles
       v-if="
         phase === 'playing'
+          && localCaptions
           && !assReady
           && tracks.positionedSubtitles.value.length
       "
@@ -3834,7 +3872,12 @@ onBeforeUnmount(() => {
     />
 
     <p
-      v-if="phase === 'playing' && !assReady && tracks.subtitleHtml.value"
+      v-if="
+        phase === 'playing'
+          && localCaptions
+          && !assReady
+          && tracks.subtitleHtml.value
+      "
       class="player__subtitles"
       :class="[
         `player__subtitles--${playerSettings.subtitleSize}`,
