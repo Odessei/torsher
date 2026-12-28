@@ -37,6 +37,12 @@ class ShellBridgeTest {
     }
 
     @Test
+    fun canvasWorkaroundOnlyOnBoxR4KPlus() {
+        assertTrue(documentStartScript("1", JSONObject(), "Box R 4K Plus").contains("\"assCanvas2d\":true"))
+        assertTrue(documentStartScript("1", JSONObject(), "Other").contains("\"assCanvas2d\":false"))
+    }
+
+    @Test
     fun keyEventCarriesTheShowcaseKeyCode() {
         val event = JSONObject(ShellEvent.key(166))
 

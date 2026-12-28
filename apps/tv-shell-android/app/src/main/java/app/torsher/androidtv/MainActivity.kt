@@ -61,7 +61,8 @@ class MainActivity : ComponentActivity() {
             send = { showcase?.send(it) },
             probe = { reply ->
                 showcase?.view?.evaluateJavascript(
-                    "document.querySelector('canvas.ass-overlay') !== null", reply,
+                    "document.querySelector('canvas.ass-overlay[data-renderer=canvas2d]') ? 2 : " +
+                        "document.querySelector('canvas.ass-overlay') !== null", reply,
                 ) ?: reply("null")
             },
             onActiveChanged = { active ->

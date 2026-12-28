@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type JASSUB from 'jassub'
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import canvasWorkerUrl from './assCanvas.worker.ts?worker&url'
 
 const props = defineProps<{
   script: string
@@ -11,6 +12,7 @@ const props = defineProps<{
 const emit = defineEmits<{ ready: [value: boolean] }>()
 const canvas = ref<HTMLCanvasElement>()
 const visible = ref(false)
+const canvas2d = window.TorsherShell?.assCanvas2d === true
 let renderer: JASSUB | undefined
 let disposed = false
 let drawing = false
@@ -82,6 +84,7 @@ onMounted(async () => {
     if (disposed || !canvas.value)
       return
     renderer = new Renderer({
+      ...(canvas2d ? { workerUrl: canvasWorkerUrl } : {}),
       canvas: canvas.value,
       subContent: props.script,
       fonts: [new URL(font, document.baseURI).href],
@@ -106,6 +109,7 @@ onBeforeUnmount(stop)
   <canvas
     ref="canvas"
     class="ass-overlay"
+    :data-renderer="visible && canvas2d ? 'canvas2d' : undefined"
     :style="{ visibility: visible ? 'visible' : 'hidden' }"
   />
 </template>

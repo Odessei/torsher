@@ -8,6 +8,7 @@ interface TorsherShell {
   bridge: string
   /** Видео играет нативный плеер оболочки, а не `<video>` страницы */
   nativePlayer?: boolean
+  assCanvas2d?: boolean
   watchTogether?: boolean
   /** Что умеет нативный плеер: его профиль уходит в `POST /playback` */
   deviceProfile?: unknown

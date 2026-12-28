@@ -100,7 +100,7 @@ object ShellEvent {
  * Выполняется в странице сервера до её скриптов: по `window.TorsherShell`
  * витрина узнаёт, что открыта в оболочке Android, и включает мост.
  */
-fun documentStartScript(version: String, deviceProfile: JSONObject): String {
+fun documentStartScript(version: String, deviceProfile: JSONObject, model: String = ""): String {
     val shell = JSONObject()
         .put("platform", "android")
         .put("version", version)
@@ -108,6 +108,7 @@ fun documentStartScript(version: String, deviceProfile: JSONObject): String {
         // Видео играет Media3: витрина отдаёт ему поток вместо своего <video>
         .put("nativePlayer", true)
         .put("watchTogether", true)
+        .put("assCanvas2d", model.equals("Box R 4K Plus", ignoreCase = true))
         .put("deviceProfile", deviceProfile)
 
     return "window.TorsherShell = Object.freeze($shell);"

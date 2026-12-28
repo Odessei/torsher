@@ -31,6 +31,7 @@ internal class PlaybackHealth(start: Long) {
 
     fun reply(result: String?) {
         overlay = when (result) {
+            "2" -> "canvas2d"
             "true" -> "present"
             "false" -> "absent"
             else -> "unknown"
@@ -53,6 +54,7 @@ internal class PlaybackHealth(start: Long) {
 }
 
 internal class PlaybackMonitor(private val app: Context) {
+    private var confirmedCanvas = false
     private var session: PlaybackHealth? = null
     private var job: Job? = null
     private var readHistory = false
@@ -96,7 +98,15 @@ internal class PlaybackMonitor(private val app: Context) {
         val health = session ?: return
         if (health.pulse(SystemClock.uptimeMillis())) {
             try {
-                probe(health::reply)
+                probe { result ->
+                    if (session === health) {
+                        health.reply(result)
+                        if (result == "2" && !confirmedCanvas) {
+                            confirmedCanvas = true
+                            Log.i(TAG, "ASS Canvas2D ready")
+                        }
+                    }
+                }
             } catch (_: RuntimeException) {
                 health.reply(null)
             }
