@@ -25,6 +25,25 @@ import { getContinueRow } from '../services/sources/continue.ts'
 import { getHomeRows, TmdbError } from '../services/tmdb/index.ts'
 import { sendTmdbError } from './catalog.ts'
 import { allowedTitleIds, hasAgeLimit } from '../services/profiles/access.ts'
+import { logFor } from '../services/logs/index.ts'
+
+// Personal rows can fan out to multiple providers. Keep completed sections
+// while late read-only requests finish warming their own caches.
+async function section<T>(name: string, work: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new TmdbError('unavailable', 'Home section timed out'))
+      logFor('catalog').warn({ section: name }, 'Home section timed out')
+    }, 3500)
+  })
+  try {
+    return await Promise.race([work, deadline])
+  }
+  finally {
+    clearTimeout(timer)
+  }
+}
 
 function libraryContinue(row: ContinueRow, profileId: string): ContinueRow {
   return {
@@ -85,25 +104,36 @@ export const homeRoutes: FastifyPluginAsyncZod = async (app) => {
       // и стоят перед ним; упавший свой ряд главную не роняет
       const [catalog, resume, unmatched, downloading, library, personal]
         = await Promise.allSettled([
-          mode === 'library' ? [] : getHomeRows(mode, language),
-          getContinueRow(
-            profileId,
-            request.guest ? 'library' : mode,
-            language,
-            diagnosticContext(request),
-            !!personalContinue,
-          ).then(row =>
-            request.guest ? libraryContinue(row, profileId) : row,
+          mode === 'library'
+            ? []
+            : section('catalog', getHomeRows(mode, language)),
+          section(
+            'continue',
+            getContinueRow(
+              profileId,
+              request.guest ? 'library' : mode,
+              language,
+              diagnosticContext(request),
+              !!personalContinue,
+            ).then(row =>
+              request.guest ? libraryContinue(row, profileId) : row,
+            ),
           ),
-          unmatchedHomeRow(
-            mode,
-            language,
-            canManageLibrary(request) && !hasAgeLimit(profileId),
+          section(
+            'unmatched',
+            unmatchedHomeRow(
+              mode,
+              language,
+              canManageLibrary(request) && !hasAgeLimit(profileId),
+            ),
           ),
-          downloadingHomeRow(mode, language, profileId, !request.guest),
-          libraryHomeRows(mode, language, profileId),
+          section(
+            'downloading',
+            downloadingHomeRow(mode, language, profileId, !request.guest),
+          ),
+          section('library', libraryHomeRows(mode, language, profileId)),
           mode === 'all' && !request.guest
-            ? personalHomeRows(profileId, language)
+            ? section('personal', personalHomeRows(profileId, language))
             : [],
         ])
       // Личные намерения выше свежих добавлений; подборки — после библиотеки.

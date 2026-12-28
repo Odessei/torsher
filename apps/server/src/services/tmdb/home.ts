@@ -121,12 +121,7 @@ const LAYOUT: Record<HomeMode, TmdbHomeRowId[]> = {
   movies: ['trendingMovies', 'popularMovies', 'nowPlaying', 'topRatedMovies'],
   // Раздел «Библиотека» каталога не показывает
   library: [],
-  series: [
-    'trendingSeries',
-    'popularSeries',
-    'onTheAir',
-    'topRatedSeries',
-  ],
+  series: ['trendingSeries', 'popularSeries', 'onTheAir', 'topRatedSeries'],
 }
 
 async function loadResults(spec: RowSpec, language: string) {
@@ -146,7 +141,15 @@ async function loadResults(spec: RowSpec, language: string) {
   const response = await withMetaCache(
     `tmdb:list:${spec.path}?${query.toString()}`,
     LIST_TTL_MS,
-    () => tmdbGet<TmdbListResponse>(spec.path, params),
+    // Leave time for ratings and profile checks. withMetaCache can serve
+    // a previous list when this fetch times out.
+    () =>
+      tmdbGet<TmdbListResponse>(
+        spec.path,
+        params,
+        undefined,
+        AbortSignal.timeout(2200),
+      ),
   )
 
   return response.results

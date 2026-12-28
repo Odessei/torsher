@@ -184,6 +184,16 @@ async function home(mode = 'all') {
 }
 
 describe('home viewing priorities', () => {
+  it('keeps ready rows when a personal list stalls', async () => {
+    mocks.personal.mockReturnValueOnce(new Promise(() => {}))
+    const rows = await home()
+    expect(rows.map((item: CatalogRow) => item.id)).toEqual([
+      'continue',
+      'trending',
+      'popularMovies',
+    ])
+  }, 6000)
+
   it('orders all own and discovery rows, keeps the 30-day boundary and newest visible present files', async () => {
     file(1, 1 * DAY)
     file(2, 30 * DAY)
