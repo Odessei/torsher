@@ -859,6 +859,7 @@ export async function readSubtitleIndex(read: RangeReader) {
         text
           = new TextDecoder('utf-8', { fatal: true })
             .decode(bytes.subarray(payload, block.end))
+            .replace(/\r\n?/g, '\n')
             .trim() || null
         cache.set(clusterAt + ref.relative, text)
         if (cache.size > 64)

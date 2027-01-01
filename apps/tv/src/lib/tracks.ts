@@ -104,6 +104,7 @@ const ALLOWED_TAGS = /^<\/?[ibu]>$/
  */
 export function subtitleHtml(text: string) {
   return text
+    .replace(/\r\n?/g, '\n')
     .split(/(<[^>]*>)/)
     .map((part) => {
       if (ALLOWED_TAGS.test(part))

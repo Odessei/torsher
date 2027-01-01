@@ -49,6 +49,24 @@ it('shows overlapping copies once and preserves distinct dialogue and later repe
   }
 })
 
+it('renders MKV and WebVTT line endings once across separate windows', async () => {
+  const timing = { start: 501.04, end: 505.54 }
+  getCues
+    .mockResolvedValueOnce({ cues: [{ ...timing, text: 'One\nTwo' }], done: true })
+    .mockResolvedValueOnce({ cues: [{ ...timing, text: 'One\r\nTwo' }], done: true })
+  const { element, subtitles, stop } = setup(502)
+  try {
+    subtitles.show('session', 's4')
+    await Promise.resolve()
+    element.dispatchEvent(new Event('seeked'))
+    await Promise.resolve()
+    expect(subtitles.html.value).toBe('One<br>Two')
+  }
+  finally {
+    stop()
+  }
+})
+
 it('uses shifted source time for both the cue window and overlap', async () => {
   getCues.mockResolvedValue({ cues: [cue], done: true })
   const { position, subtitles, stop } = setup(6)
