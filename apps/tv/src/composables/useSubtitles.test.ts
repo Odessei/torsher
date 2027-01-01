@@ -27,6 +27,28 @@ function setup(seconds: number) {
   return { element, position, subtitles, stop: () => scope.stop() }
 }
 
+it('shows overlapping copies once and preserves distinct dialogue and later repeats', async () => {
+  getCues.mockResolvedValue({ cues: [
+    cue,
+    { ...cue, start: 4.001, end: 6.1 },
+    { ...cue, text: 'Other' },
+    { ...cue, start: 7, end: 8 },
+  ], done: true })
+  const { position, subtitles, stop } = setup(5)
+  try {
+    subtitles.show('session', 'f0')
+    await Promise.resolve()
+    expect(subtitles.html.value).toBe('Subtitle<br>Other')
+    position.value = 6.05
+    expect(subtitles.html.value).toBe('Subtitle')
+    position.value = 7
+    expect(subtitles.html.value).toBe('Subtitle')
+  }
+  finally {
+    stop()
+  }
+})
+
 it('uses shifted source time for both the cue window and overlap', async () => {
   getCues.mockResolvedValue({ cues: [cue], done: true })
   const { position, subtitles, stop } = setup(6)

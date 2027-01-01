@@ -52,6 +52,7 @@ export function useSubtitles(
     active.value
       .filter(cue => !cue.placement)
       .map(cue => subtitleHtml(cue.text))
+      .filter((text, index, lines) => lines.indexOf(text) === index)
       .join('<br>'),
   )
 
